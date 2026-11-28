@@ -51,6 +51,11 @@ class SQLiteStore {
   async getAll(storeName) {
     const result = await this.api.getAll(storeName);
     if (!result.success) {
+      // A table the main process doesn't know about is a wiring bug, never a
+      // runtime condition — surfacing [] here is what let batch tracking fail
+      // silently in every Electron release. Other failures still degrade to an
+      // empty list so one bad read can't take a page down.
+      if (result.code === 'UNKNOWN_TABLE') throw new Error(`SQLite getAll: ${result.error}`);
       console.error(`SQLite getAll error:`, result.error);
       return [];
     }
@@ -60,6 +65,7 @@ class SQLiteStore {
   async get(storeName, id) {
     const result = await this.api.get(storeName, id);
     if (!result.success) {
+      if (result.code === 'UNKNOWN_TABLE') throw new Error(`SQLite get: ${result.error}`);
       console.error(`SQLite get error:`, result.error);
       return null;
     }

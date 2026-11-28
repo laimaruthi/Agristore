@@ -18,6 +18,9 @@ import {
 import { CategoryField, ManageCategoriesModal } from "./components/FormComponents";
 import { usePagination, useDebouncedValue, useLoadingState } from "./hooks";
 import riceIcon from "./assets/sheaf-of-rice.png";
+import AccountMenu from "./components/AccountMenu";
+import { canViewPage } from "./utils/permissions";
+import { QuickCreateMenu, AlertsBell, GlobalSearch } from "./components/HeaderTools";
 
 // ── ✅ Import Page Components (Extracted Modules) ─────────────────────────────
 import { Dashboard } from "./pages/Dashboard";
@@ -1423,53 +1426,114 @@ const isOverdue = (inv) => {
 // ── Theme Definitions ────────────────────────────────────────────────────────
 const THEMES = {
   // 🌿 Forest Green (Default)
-  dark_green: { name: "🌿 Forest Green", bg: "#1a2e1a", cardBg: "rgba(20,40,20,.85)", cardBorder: "rgba(34,197,94,.2)", inputBg: "rgba(30,60,30,.6)", inputBorder: "rgba(34,197,94,.3)", textPrimary: "#d1fae5", textSecondary: "#6ee7b7", textMuted: "rgba(167,243,208,.5)", accentFrom: "#34d399", accentTo: "#6ee7b7", sidebarFrom: "#0f2410", sidebarTo: "#14291a", headerBg: "rgba(15,36,16,.9)", mainBg: "rgba(15,36,16,.5)", navActiveBg: "rgba(16,185,129,.2)", navActiveColor: "#34d399", focusRing: "rgba(16,185,129,.25)", dropBg: "#14291a", sectionGradFrom: "rgba(16,185,129,.15)", sectionGradTo: "rgba(6,78,59,.2)", btnFrom: "#059669", btnTo: "#065f46", isDark: true },
+  dark_green: { name: "🌿 Forest Green", bg: "#1a2e1a", cardBg: "rgba(20,40,20,.85)", cardBorder: "rgba(34,197,94,.2)", inputBg: "rgba(30,60,30,.6)", inputBorder: "rgba(34,197,94,.3)", textPrimary: "#d1fae5", textSecondary: "#9de3c4", textMuted: "#93c2a9", accentFrom: "#34d399", accentTo: "#6ee7b7", sidebarFrom: "#0f2410", sidebarTo: "#14291a", headerBg: "rgba(15,36,16,.9)", mainBg: "rgba(15,36,16,.5)", navActiveBg: "rgba(16,185,129,.2)", navActiveColor: "#34d399", focusRing: "rgba(16,185,129,.25)", dropBg: "#14291a", sectionGradFrom: "rgba(16,185,129,.15)", sectionGradTo: "rgba(6,78,59,.2)", btnFrom: "#04865d", btnTo: "#065f46", isDark: true },
   
   // 🌊 Ocean Blue
-  dark_blue: { name: "🌊 Ocean Blue", bg: "#0f172a", cardBg: "rgba(15,23,42,.88)", cardBorder: "rgba(59,130,246,.2)", inputBg: "rgba(30,41,59,.7)", inputBorder: "rgba(59,130,246,.3)", textPrimary: "#e0f2fe", textSecondary: "#7dd3fc", textMuted: "rgba(186,230,253,.5)", accentFrom: "#38bdf8", accentTo: "#7dd3fc", sidebarFrom: "#020617", sidebarTo: "#0f172a", headerBg: "rgba(2,6,23,.9)", mainBg: "rgba(15,23,42,.5)", navActiveBg: "rgba(56,189,248,.15)", navActiveColor: "#38bdf8", focusRing: "rgba(56,189,248,.25)", dropBg: "#0f172a", sectionGradFrom: "rgba(59,130,246,.15)", sectionGradTo: "rgba(30,58,138,.2)", btnFrom: "#2563eb", btnTo: "#1e40af", isDark: true },
+  dark_blue: { name: "🌊 Ocean Blue", bg: "#0f172a", cardBg: "rgba(15,23,42,.88)", cardBorder: "rgba(59,130,246,.2)", inputBg: "rgba(30,41,59,.7)", inputBorder: "rgba(59,130,246,.3)", textPrimary: "#e0f2fe", textSecondary: "#98cbe6", textMuted: "#94acbd", accentFrom: "#38bdf8", accentTo: "#7dd3fc", sidebarFrom: "#020617", sidebarTo: "#0f172a", headerBg: "rgba(2,6,23,.9)", mainBg: "rgba(15,23,42,.5)", navActiveBg: "rgba(56,189,248,.15)", navActiveColor: "#38bdf8", focusRing: "rgba(56,189,248,.25)", dropBg: "#0f172a", sectionGradFrom: "rgba(59,130,246,.15)", sectionGradTo: "rgba(30,58,138,.2)", btnFrom: "#2563eb", btnTo: "#1e40af", isDark: true },
   
   // 💜 Royal Purple
-  dark_purple: { name: "💜 Royal Purple", bg: "#1e1030", cardBg: "rgba(30,16,48,.88)", cardBorder: "rgba(168,85,247,.2)", inputBg: "rgba(46,27,74,.7)", inputBorder: "rgba(168,85,247,.3)", textPrimary: "#f3e8ff", textSecondary: "#c084fc", textMuted: "rgba(216,180,254,.5)", accentFrom: "#a855f7", accentTo: "#c084fc", sidebarFrom: "#0f0720", sidebarTo: "#1e1030", headerBg: "rgba(15,7,32,.9)", mainBg: "rgba(30,16,48,.5)", navActiveBg: "rgba(168,85,247,.15)", navActiveColor: "#c084fc", focusRing: "rgba(168,85,247,.25)", dropBg: "#1e1030", sectionGradFrom: "rgba(168,85,247,.15)", sectionGradTo: "rgba(88,28,135,.2)", btnFrom: "#9333ea", btnTo: "#7e22ce", isDark: true },
+  dark_purple: { name: "💜 Royal Purple", bg: "#1e1030", cardBg: "rgba(30,16,48,.88)", cardBorder: "rgba(168,85,247,.2)", inputBg: "rgba(46,27,74,.7)", inputBorder: "rgba(168,85,247,.3)", textPrimary: "#f3e8ff", textSecondary: "#d7b1fd", textMuted: "#b29ccb", accentFrom: "#a855f7", accentTo: "#c084fc", sidebarFrom: "#0f0720", sidebarTo: "#1e1030", headerBg: "rgba(15,7,32,.9)", mainBg: "rgba(30,16,48,.5)", navActiveBg: "rgba(168,85,247,.15)", navActiveColor: "#c084fc", focusRing: "rgba(168,85,247,.25)", dropBg: "#1e1030", sectionGradFrom: "rgba(168,85,247,.15)", sectionGradTo: "rgba(88,28,135,.2)", btnFrom: "#9333ea", btnTo: "#7e22ce", isDark: true },
   
   // 🌑 Charcoal
-  dark_slate: { name: "🌑 Charcoal", bg: "#1e2936", cardBg: "rgba(30,41,54,.9)", cardBorder: "rgba(148,163,184,.15)", inputBg: "rgba(51,65,85,.7)", inputBorder: "rgba(148,163,184,.25)", textPrimary: "#e2e8f0", textSecondary: "#94a3b8", textMuted: "rgba(148,163,184,.5)", accentFrom: "#64748b", accentTo: "#94a3b8", sidebarFrom: "#0f1419", sidebarTo: "#1e2936", headerBg: "rgba(15,20,25,.92)", mainBg: "rgba(30,41,54,.5)", navActiveBg: "rgba(100,116,139,.2)", navActiveColor: "#94a3b8", focusRing: "rgba(100,116,139,.3)", dropBg: "#1e2936", sectionGradFrom: "rgba(100,116,139,.12)", sectionGradTo: "rgba(51,65,85,.2)", btnFrom: "#475569", btnTo: "#334155", isDark: true },
+  dark_slate: { name: "🌑 Charcoal", bg: "#1e2936", cardBg: "rgba(30,41,54,.9)", cardBorder: "rgba(148,163,184,.15)", inputBg: "rgba(51,65,85,.7)", inputBorder: "rgba(148,163,184,.25)", textPrimary: "#e2e8f0", textSecondary: "#d1d8e3", textMuted: "#b0bbca", accentFrom: "#64748b", accentTo: "#94a3b8", sidebarFrom: "#0f1419", sidebarTo: "#1e2936", headerBg: "rgba(15,20,25,.92)", mainBg: "rgba(30,41,54,.5)", navActiveBg: "rgba(100,116,139,.2)", navActiveColor: "#94a3b8", focusRing: "rgba(100,116,139,.3)", dropBg: "#1e2936", sectionGradFrom: "rgba(100,116,139,.12)", sectionGradTo: "rgba(51,65,85,.2)", btnFrom: "#475569", btnTo: "#334155", isDark: true },
   
   // 💼 Corporate Dark
-  corporate_dark: { name: "💼 Corporate Dark", bg: "#111827", cardBg: "rgba(17,24,39,.92)", cardBorder: "rgba(75,85,99,.25)", inputBg: "rgba(31,41,55,.8)", inputBorder: "rgba(75,85,99,.4)", textPrimary: "#f3f4f6", textSecondary: "#d1d5db", textMuted: "rgba(156,163,175,.6)", accentFrom: "#6b7280", accentTo: "#9ca3af", sidebarFrom: "#030712", sidebarTo: "#111827", headerBg: "rgba(3,7,18,.95)", mainBg: "rgba(17,24,39,.6)", navActiveBg: "rgba(107,114,128,.2)", navActiveColor: "#d1d5db", focusRing: "rgba(107,114,128,.3)", dropBg: "#1f2937", sectionGradFrom: "rgba(75,85,99,.15)", sectionGradTo: "rgba(31,41,55,.25)", btnFrom: "#4b5563", btnTo: "#374151", isDark: true },
+  corporate_dark: { name: "💼 Corporate Dark", bg: "#111827", cardBg: "rgba(17,24,39,.92)", cardBorder: "rgba(75,85,99,.25)", inputBg: "rgba(31,41,55,.8)", inputBorder: "rgba(75,85,99,.4)", textPrimary: "#f3f4f6", textSecondary: "#d6d9dd", textMuted: "#b7bbc3", accentFrom: "#6b7280", accentTo: "#9ca3af", sidebarFrom: "#030712", sidebarTo: "#111827", headerBg: "rgba(3,7,18,.95)", mainBg: "rgba(17,24,39,.6)", navActiveBg: "rgba(107,114,128,.2)", navActiveColor: "#d1d5db", focusRing: "rgba(107,114,128,.3)", dropBg: "#1f2937", sectionGradFrom: "rgba(75,85,99,.15)", sectionGradTo: "rgba(31,41,55,.25)", btnFrom: "#4b5563", btnTo: "#374151", isDark: true },
   
   // 🌃 Midnight Pro
-  midnight_pro: { name: "🌃 Midnight Pro", bg: "#0a0a1a", cardBg: "rgba(10,10,26,.95)", cardBorder: "rgba(99,102,241,.2)", inputBg: "rgba(20,20,40,.8)", inputBorder: "rgba(99,102,241,.3)", textPrimary: "#e0e7ff", textSecondary: "#a5b4fc", textMuted: "rgba(165,180,252,.5)", accentFrom: "#6366f1", accentTo: "#818cf8", sidebarFrom: "#050510", sidebarTo: "#0a0a1a", headerBg: "rgba(5,5,16,.95)", mainBg: "rgba(10,10,26,.6)", navActiveBg: "rgba(99,102,241,.15)", navActiveColor: "#a5b4fc", focusRing: "rgba(99,102,241,.25)", dropBg: "#0f0f24", sectionGradFrom: "rgba(99,102,241,.12)", sectionGradTo: "rgba(67,56,202,.2)", btnFrom: "#4f46e5", btnTo: "#4338ca", isDark: true },
+  midnight_pro: { name: "🌃 Midnight Pro", bg: "#0a0a1a", cardBg: "rgba(10,10,26,.95)", cardBorder: "rgba(99,102,241,.2)", inputBg: "rgba(20,20,40,.8)", inputBorder: "rgba(99,102,241,.3)", textPrimary: "#e0e7ff", textSecondary: "#b0bbec", textMuted: "#97a0ca", accentFrom: "#6366f1", accentTo: "#818cf8", sidebarFrom: "#050510", sidebarTo: "#0a0a1a", headerBg: "rgba(5,5,16,.95)", mainBg: "rgba(10,10,26,.6)", navActiveBg: "rgba(99,102,241,.15)", navActiveColor: "#a5b4fc", focusRing: "rgba(99,102,241,.25)", dropBg: "#0f0f24", sectionGradFrom: "rgba(99,102,241,.12)", sectionGradTo: "rgba(67,56,202,.2)", btnFrom: "#4f46e5", btnTo: "#4338ca", isDark: true },
   
   // 👔 Executive Gold
-  executive_gold: { name: "👔 Executive Gold", bg: "#1a1814", cardBg: "rgba(26,24,20,.92)", cardBorder: "rgba(217,170,100,.2)", inputBg: "rgba(40,36,28,.8)", inputBorder: "rgba(217,170,100,.3)", textPrimary: "#fef3c7", textSecondary: "#fcd34d", textMuted: "rgba(252,211,77,.5)", accentFrom: "#f59e0b", accentTo: "#fbbf24", sidebarFrom: "#0f0d0a", sidebarTo: "#1a1814", headerBg: "rgba(15,13,10,.95)", mainBg: "rgba(26,24,20,.6)", navActiveBg: "rgba(245,158,11,.15)", navActiveColor: "#fcd34d", focusRing: "rgba(245,158,11,.25)", dropBg: "#1f1c16", sectionGradFrom: "rgba(245,158,11,.12)", sectionGradTo: "rgba(180,83,9,.2)", btnFrom: "#d97706", btnTo: "#b45309", isDark: true },
+  executive_gold: { name: "👔 Executive Gold", bg: "#1a1814", cardBg: "rgba(26,24,20,.92)", cardBorder: "rgba(217,170,100,.2)", inputBg: "rgba(40,36,28,.8)", inputBorder: "rgba(217,170,100,.3)", textPrimary: "#fef3c7", textSecondary: "#dfc77a", textMuted: "#bfac6b", accentFrom: "#f59e0b", accentTo: "#fbbf24", sidebarFrom: "#0f0d0a", sidebarTo: "#1a1814", headerBg: "rgba(15,13,10,.95)", mainBg: "rgba(26,24,20,.6)", navActiveBg: "rgba(245,158,11,.15)", navActiveColor: "#fcd34d", focusRing: "rgba(245,158,11,.25)", dropBg: "#1f1c16", sectionGradFrom: "rgba(245,158,11,.12)", sectionGradTo: "rgba(180,83,9,.2)", btnFrom: "#b06005", btnTo: "#b45309", isDark: true },
   
   // 🖤 Noir Elegant
-  noir_elegant: { name: "🖤 Noir Elegant", bg: "#0d0d0d", cardBg: "rgba(13,13,13,.95)", cardBorder: "rgba(64,64,64,.3)", inputBg: "rgba(26,26,26,.9)", inputBorder: "rgba(82,82,82,.4)", textPrimary: "#fafafa", textSecondary: "#a3a3a3", textMuted: "rgba(163,163,163,.5)", accentFrom: "#525252", accentTo: "#737373", sidebarFrom: "#000000", sidebarTo: "#0d0d0d", headerBg: "rgba(0,0,0,.98)", mainBg: "rgba(13,13,13,.7)", navActiveBg: "rgba(255,255,255,.08)", navActiveColor: "#fafafa", focusRing: "rgba(255,255,255,.15)", dropBg: "#171717", sectionGradFrom: "rgba(64,64,64,.15)", sectionGradTo: "rgba(38,38,38,.25)", btnFrom: "#404040", btnTo: "#262626", isDark: true },
+  noir_elegant: { name: "🖤 Noir Elegant", bg: "#0d0d0d", cardBg: "rgba(13,13,13,.95)", cardBorder: "rgba(64,64,64,.3)", inputBg: "rgba(26,26,26,.9)", inputBorder: "rgba(82,82,82,.4)", textPrimary: "#fafafa", textSecondary: "#c3c3c3", textMuted: "#a8a8a8", accentFrom: "#525252", accentTo: "#737373", sidebarFrom: "#000000", sidebarTo: "#0d0d0d", headerBg: "rgba(0,0,0,.98)", mainBg: "rgba(13,13,13,.7)", navActiveBg: "rgba(255,255,255,.08)", navActiveColor: "#fafafa", focusRing: "rgba(255,255,255,.15)", dropBg: "#171717", sectionGradFrom: "rgba(64,64,64,.15)", sectionGradTo: "rgba(38,38,38,.25)", btnFrom: "#404040", btnTo: "#262626", isDark: true },
   
   // 🏢 Teal Business
-  teal_business: { name: "🏢 Teal Business", bg: "#0f1f1f", cardBg: "rgba(15,31,31,.92)", cardBorder: "rgba(20,184,166,.2)", inputBg: "rgba(25,50,50,.8)", inputBorder: "rgba(20,184,166,.3)", textPrimary: "#ccfbf1", textSecondary: "#5eead4", textMuted: "rgba(94,234,212,.5)", accentFrom: "#14b8a6", accentTo: "#2dd4bf", sidebarFrom: "#051212", sidebarTo: "#0f1f1f", headerBg: "rgba(5,18,18,.95)", mainBg: "rgba(15,31,31,.6)", navActiveBg: "rgba(20,184,166,.15)", navActiveColor: "#2dd4bf", focusRing: "rgba(20,184,166,.25)", dropBg: "#132626", sectionGradFrom: "rgba(20,184,166,.12)", sectionGradTo: "rgba(13,148,136,.2)", btnFrom: "#0d9488", btnTo: "#0f766e", isDark: true },
+  teal_business: { name: "🏢 Teal Business", bg: "#0f1f1f", cardBg: "rgba(15,31,31,.92)", cardBorder: "rgba(20,184,166,.2)", inputBg: "rgba(25,50,50,.8)", inputBorder: "rgba(20,184,166,.3)", textPrimary: "#ccfbf1", textSecondary: "#94e0d3", textMuted: "#7ec2b7", accentFrom: "#14b8a6", accentTo: "#2dd4bf", sidebarFrom: "#051212", sidebarTo: "#0f1f1f", headerBg: "rgba(5,18,18,.95)", mainBg: "rgba(15,31,31,.6)", navActiveBg: "rgba(20,184,166,.15)", navActiveColor: "#2dd4bf", focusRing: "rgba(20,184,166,.25)", dropBg: "#132626", sectionGradFrom: "rgba(20,184,166,.12)", sectionGradTo: "rgba(13,148,136,.2)", btnFrom: "#0b8278", btnTo: "#0f766e", isDark: true },
   
   // 🌹 Rose Modern
-  rose_modern: { name: "🌹 Rose Modern", bg: "#1f0f14", cardBg: "rgba(31,15,20,.92)", cardBorder: "rgba(244,63,94,.2)", inputBg: "rgba(50,25,32,.8)", inputBorder: "rgba(244,63,94,.3)", textPrimary: "#ffe4e6", textSecondary: "#fda4af", textMuted: "rgba(253,164,175,.5)", accentFrom: "#f43f5e", accentTo: "#fb7185", sidebarFrom: "#0f0508", sidebarTo: "#1f0f14", headerBg: "rgba(15,5,8,.95)", mainBg: "rgba(31,15,20,.6)", navActiveBg: "rgba(244,63,94,.15)", navActiveColor: "#fb7185", focusRing: "rgba(244,63,94,.25)", dropBg: "#2a131a", sectionGradFrom: "rgba(244,63,94,.12)", sectionGradTo: "rgba(190,18,60,.2)", btnFrom: "#e11d48", btnTo: "#be123c", isDark: true },
+  rose_modern: { name: "🌹 Rose Modern", bg: "#1f0f14", cardBg: "rgba(31,15,20,.92)", cardBorder: "rgba(244,63,94,.2)", inputBg: "rgba(50,25,32,.8)", inputBorder: "rgba(244,63,94,.3)", textPrimary: "#ffe4e6", textSecondary: "#edb4bb", textMuted: "#cc9aa1", accentFrom: "#f43f5e", accentTo: "#fb7185", sidebarFrom: "#0f0508", sidebarTo: "#1f0f14", headerBg: "rgba(15,5,8,.95)", mainBg: "rgba(31,15,20,.6)", navActiveBg: "rgba(244,63,94,.15)", navActiveColor: "#fb7185", focusRing: "rgba(244,63,94,.25)", dropBg: "#2a131a", sectionGradFrom: "rgba(244,63,94,.12)", sectionGradTo: "rgba(190,18,60,.2)", btnFrom: "#e11d48", btnTo: "#be123c", isDark: true },
   
   // 📜 Sepia Warm
-  sepia: { name: "📜 Sepia Warm", bg: "#faf6f1", cardBg: "rgba(255,253,250,.95)", cardBorder: "rgba(180,140,100,.2)", inputBg: "#fffdf9", inputBorder: "rgba(180,140,100,.3)", textPrimary: "#44403c", textSecondary: "#78716c", textMuted: "#a8a29e", accentFrom: "#a16207", accentTo: "#ca8a04", sidebarFrom: "#fefcf8", sidebarTo: "#faf6f1", headerBg: "rgba(255,253,250,.95)", mainBg: "rgba(250,246,241,.6)", navActiveBg: "rgba(161,98,7,.1)", navActiveColor: "#a16207", focusRing: "rgba(161,98,7,.2)", dropBg: "#fffdf9", sectionGradFrom: "rgba(161,98,7,.08)", sectionGradTo: "rgba(253,230,138,.15)", btnFrom: "#a16207", btnTo: "#854d0e", isDark: false },
+  sepia: { name: "📜 Sepia Warm", bg: "#faf6f1", cardBg: "rgba(255,253,250,.95)", cardBorder: "rgba(180,140,100,.2)", inputBg: "#fffdf9", inputBorder: "rgba(180,140,100,.3)", textPrimary: "#44403c", textSecondary: "#4d4945", textMuted: "#625d59", accentFrom: "#a16207", accentTo: "#ca8a04", sidebarFrom: "#fefcf8", sidebarTo: "#faf6f1", headerBg: "rgba(255,253,250,.95)", mainBg: "rgba(250,246,241,.6)", navActiveBg: "rgba(161,98,7,.1)", navActiveColor: "#a16207", focusRing: "rgba(161,98,7,.2)", dropBg: "#fffdf9", sectionGradFrom: "rgba(161,98,7,.08)", sectionGradTo: "rgba(253,230,138,.15)", btnFrom: "#a16207", btnTo: "#854d0e", isDark: false },
   
   // ☀️ Light Fresh
-  light: { name: "☀️ Light Fresh", bg: "#f0faf4", cardBg: "rgba(255,255,255,.92)", cardBorder: "rgba(209,250,229,.6)", inputBg: "#ffffff", inputBorder: "#d1d5db", textPrimary: "#1f2937", textSecondary: "#374151", textMuted: "#9ca3af", accentFrom: "#059669", accentTo: "#10b981", sidebarFrom: "#ffffff", sidebarTo: "#f0fdf4", headerBg: "rgba(255,255,255,.92)", mainBg: "rgba(240,253,244,.5)", navActiveBg: "rgba(16,185,129,.1)", navActiveColor: "#059669", focusRing: "rgba(16,185,129,.3)", dropBg: "#ffffff", sectionGradFrom: "rgba(16,185,129,.08)", sectionGradTo: "rgba(209,250,229,.3)", btnFrom: "#059669", btnTo: "#047857", isDark: false },
+  light: { name: "☀️ Light Fresh", bg: "#f0faf4", cardBg: "rgba(255,255,255,.92)", cardBorder: "rgba(209,250,229,.6)", inputBg: "#ffffff", inputBorder: "#d1d5db", textPrimary: "#1f2937", textSecondary: "#424b59", textMuted: "#565f6c", accentFrom: "#059669", accentTo: "#10b981", sidebarFrom: "#ffffff", sidebarTo: "#f0fdf4", headerBg: "rgba(255,255,255,.92)", mainBg: "rgba(240,253,244,.5)", navActiveBg: "rgba(16,185,129,.1)", navActiveColor: "#059669", focusRing: "rgba(16,185,129,.3)", dropBg: "#ffffff", sectionGradFrom: "rgba(16,185,129,.08)", sectionGradTo: "rgba(209,250,229,.3)", btnFrom: "#04865d", btnTo: "#047857", isDark: false },
   
   // 🏔️ Arctic Blue
-  arctic_blue: { name: "🏔️ Arctic Blue", bg: "#f0f9ff", cardBg: "rgba(255,255,255,.95)", cardBorder: "rgba(186,230,253,.6)", inputBg: "#ffffff", inputBorder: "#bae6fd", textPrimary: "#0c4a6e", textSecondary: "#0369a1", textMuted: "#64748b", accentFrom: "#0284c7", accentTo: "#38bdf8", sidebarFrom: "#ffffff", sidebarTo: "#f0f9ff", headerBg: "rgba(255,255,255,.95)", mainBg: "rgba(240,249,255,.6)", navActiveBg: "rgba(2,132,199,.1)", navActiveColor: "#0284c7", focusRing: "rgba(2,132,199,.25)", dropBg: "#ffffff", sectionGradFrom: "rgba(2,132,199,.08)", sectionGradTo: "rgba(186,230,253,.25)", btnFrom: "#0284c7", btnTo: "#0369a1", isDark: false },
+  arctic_blue: { name: "🏔️ Arctic Blue", bg: "#f0f9ff", cardBg: "rgba(255,255,255,.95)", cardBorder: "rgba(186,230,253,.6)", inputBg: "#ffffff", inputBorder: "#bae6fd", textPrimary: "#0c4a6e", textSecondary: "#0b4f76", textMuted: "#3e627f", accentFrom: "#0284c7", accentTo: "#38bdf8", sidebarFrom: "#ffffff", sidebarTo: "#f0f9ff", headerBg: "rgba(255,255,255,.95)", mainBg: "rgba(240,249,255,.6)", navActiveBg: "rgba(2,132,199,.1)", navActiveColor: "#0284c7", focusRing: "rgba(2,132,199,.25)", dropBg: "#ffffff", sectionGradFrom: "rgba(2,132,199,.08)", sectionGradTo: "rgba(186,230,253,.25)", btnFrom: "#027bb9", btnTo: "#0369a1", isDark: false },
   
   // 💎 Crystal Violet
-  crystal_violet: { name: "💎 Crystal Violet", bg: "#faf5ff", cardBg: "rgba(255,255,255,.95)", cardBorder: "rgba(233,213,255,.6)", inputBg: "#ffffff", inputBorder: "#e9d5ff", textPrimary: "#581c87", textSecondary: "#7c3aed", textMuted: "#8b5cf6", accentFrom: "#8b5cf6", accentTo: "#a78bfa", sidebarFrom: "#ffffff", sidebarTo: "#faf5ff", headerBg: "rgba(255,255,255,.95)", mainBg: "rgba(250,245,255,.6)", navActiveBg: "rgba(139,92,246,.1)", navActiveColor: "#7c3aed", focusRing: "rgba(139,92,246,.25)", dropBg: "#ffffff", sectionGradFrom: "rgba(139,92,246,.08)", sectionGradTo: "rgba(233,213,255,.25)", btnFrom: "#8b5cf6", btnTo: "#7c3aed", isDark: false },
+  crystal_violet: { name: "💎 Crystal Violet", bg: "#faf5ff", cardBg: "rgba(255,255,255,.95)", cardBorder: "rgba(233,213,255,.6)", inputBg: "#ffffff", inputBorder: "#e9d5ff", textPrimary: "#581c87", textSecondary: "#6426a9", textMuted: "#743fc4", accentFrom: "#8b5cf6", accentTo: "#a78bfa", sidebarFrom: "#ffffff", sidebarTo: "#faf5ff", headerBg: "rgba(255,255,255,.95)", mainBg: "rgba(250,245,255,.6)", navActiveBg: "rgba(139,92,246,.1)", navActiveColor: "#7c3aed", focusRing: "rgba(139,92,246,.25)", dropBg: "#ffffff", sectionGradFrom: "rgba(139,92,246,.08)", sectionGradTo: "rgba(233,213,255,.25)", btnFrom: "#8457ea", btnTo: "#7c3aed", isDark: false },
 };
 
-const buildCSS = (t, bgImage) => `
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-  * { font-family: 'Inter', sans-serif; box-sizing: border-box; }
+// Accent colours for KPI figures and status text, picked per theme polarity.
+// The raw Tailwind -400 shades these replace measured 1.7:1 - 2.8:1 against
+// both light and dark cards; these clear 4.5:1 on their own ground.
+const ACCENTS = {
+  dark:  { blue:'#93c5fd', green:'#6ee7b7', purple:'#d8b4fe', cyan:'#a5f3fc',
+           red:'#fca5a5', amber:'#fcd34d', orange:'#fdba74', pink:'#f9a8d4',
+           teal:'#5eead4', indigo:'#a5b4fc', violet:'#c4b5fd', yellow:'#fde047' },
+  light: { blue:'#1d4ed8', green:'#047857', purple:'#6d28d9', cyan:'#0e7490',
+           red:'#b91c1c', amber:'#b45309', orange:'#c2410c', pink:'#be185d',
+           teal:'#0f766e', indigo:'#4338ca', violet:'#6d28d9', yellow:'#a16207' },
+};
+
+// Hues and opacity steps the pages use for tinted badge/panel backgrounds.
+// Generated rather than hand-listed so a step nobody thought of can't fall
+// through and stay near-black on a light theme.
+const TINT_HUES = [
+  ['red','239,68,68'], ['amber','245,158,11'], ['yellow','234,179,8'],
+  ['green','34,197,94'], ['teal','20,184,166'], ['cyan','6,182,212'],
+  ['blue','59,130,246'], ['indigo','99,102,241'], ['violet','139,92,246'],
+  ['purple','139,92,246'], ['pink','236,72,153'], ['rose','244,63,94'],
+  ['orange','249,115,22'], ['slate','100,116,139'], ['gray','107,114,128'],
+];
+const TINT_STEPS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
+
+// Document palette, mirrored from InvoicesPage's DOC so the print rules and
+// the template agree. Kept as plain constants because buildCSS runs outside
+// the page module.
+const DOC_INK = "#0f172a";
+const DOC_MUTED = "#64748b";
+const DOC_ACCENT = "#065f46";
+
+// Filled button surfaces: these are dark enough for a white label on their
+// own (verified >=4.5:1), so the "repaint white text" rule must skip them.
+const FILLED_BUTTONS = [
+  '.t-btn-grad', 'button[class*="gradient"]',
+  ...['slate','gray','zinc','blue','indigo','violet','purple','emerald','green',
+      'teal','cyan','red','rose','pink','amber','orange']
+    .flatMap((h) => [`.bg-${h}-600`, `.bg-${h}-700`, `.bg-${h}-800`]),
+];
+
+// Panels authored as opaque near-black that now take the theme surface.
+const SOLID_SURFACES = [
+  '.bg-slate-900', '.bg-slate-950', '.bg-gray-900', '.bg-gray-950',
+  '.bg-zinc-900', '.bg-neutral-900', '.bg-emerald-950', '.bg-slate-800',
+];
+
+const buildCSS = (t, bgImage) => {
+  const a = t.isDark ? ACCENTS.dark : ACCENTS.light;
+  // Consistent tint strength for badges and panels across both polarities.
+  const tintBg = (rgb) => `rgba(${rgb}, ${t.isDark ? 0.18 : 0.11})`;
+  return `
+  * { box-sizing: border-box; }
   /* ── CSS variables exposed so any component can theme via text-[var(--t-...)]/bg-[var(--t-...)] ── */
   :root {
+    --t-accent-blue: ${a.blue};
+    --t-accent-green: ${a.green};
+    --t-accent-purple: ${a.purple};
+    --t-accent-cyan: ${a.cyan};
+    --t-accent-red: ${a.red};
+    --t-accent-amber: ${a.amber};
+    --t-accent-orange: ${a.orange};
+    --t-accent-pink: ${a.pink};
+    --t-accent-teal: ${a.teal};
+    --t-accent-indigo: ${a.indigo};
+    --t-accent-violet: ${a.violet};
+    --t-accent-yellow: ${a.yellow};
     --t-bg: ${t.bg};
     --t-card-bg: ${t.cardBg};
     --t-card-border: ${t.cardBorder};
@@ -1489,6 +1553,9 @@ const buildCSS = (t, bgImage) => `
     --t-nav-active-bg: ${t.navActiveBg};
     --t-nav-active-color: ${t.navActiveColor};
     --t-drop-bg: ${t.dropBg};
+    /* Opaque surface for sticky rows that have to hide content scrolling
+       beneath them — the card background is translucent and lets it through. */
+    --t-surface-solid: ${t.isDark ? t.dropBg : "#ffffff"};
     --t-focus-ring: ${t.focusRing};
     --t-sidebar-from: ${t.sidebarFrom};
     --t-sidebar-to: ${t.sidebarTo};
@@ -1525,13 +1592,16 @@ const buildCSS = (t, bgImage) => `
   .t-btn-grad { background:linear-gradient(135deg,${t.btnFrom},${t.btnTo}); }
   .modal-bg { background:${t.isDark ? t.dropBg : "#ffffff"}; border-color:${t.cardBorder}; }
   .modal-header { border-bottom:1px solid ${t.cardBorder}; background:linear-gradient(135deg,${t.sectionGradFrom},${t.sectionGradTo}); }
-  .badge-green { background:${t.isDark ? "rgba(16,185,129,.15)" : "rgba(16,185,129,.12)"}; color:${t.isDark ? "#6ee7b7" : "#047857"}; }
-  .badge-red { background:${t.isDark ? "rgba(239,68,68,.15)" : "rgba(239,68,68,.1)"}; color:${t.isDark ? "#fca5a5" : "#dc2626"}; }
-  .badge-yellow { background:${t.isDark ? "rgba(245,158,11,.15)" : "rgba(245,158,11,.1)"}; color:${t.isDark ? "#fcd34d" : "#b45309"}; }
-  .badge-blue { background:${t.isDark ? "rgba(59,130,246,.15)" : "rgba(59,130,246,.1)"}; color:${t.isDark ? "#93c5fd" : "#2563eb"}; }
-  .badge-indigo { background:${t.isDark ? "rgba(99,102,241,.15)" : "rgba(99,102,241,.1)"}; color:${t.isDark ? "#a5b4fc" : "#4f46e5"}; }
-  .badge-purple { background:${t.isDark ? "rgba(139,92,246,.3)" : "rgba(139,92,246,.15)"}; color:${t.isDark ? "#c4b5fd" : "#7c3aed"}; font-weight:600; }
-  .badge-gray { background:${t.isDark ? "rgba(16,185,129,.15)" : "rgba(16,185,129,.08)"}; color:${t.isDark ? "#6ee7b7" : "#059669"}; }
+  /* Badge colours come from the accent tokens, which are already chosen per
+     theme polarity to clear 4.5:1, and carry !important so the compatibility
+     rules below can't repaint a status pill into its own background. */
+  .badge-green  { background:${tintBg('16,185,129')}; color:var(--t-accent-green) !important; }
+  .badge-red    { background:${tintBg('239,68,68')};  color:var(--t-accent-red) !important; }
+  .badge-yellow { background:${tintBg('245,158,11')}; color:var(--t-accent-amber) !important; }
+  .badge-blue   { background:${tintBg('59,130,246')}; color:var(--t-accent-blue) !important; }
+  .badge-indigo { background:${tintBg('99,102,241')}; color:var(--t-accent-indigo) !important; }
+  .badge-purple { background:${tintBg('139,92,246')}; color:var(--t-accent-purple) !important; font-weight:600; }
+  .badge-gray   { background:${tintBg('100,116,139')}; color:${t.textMuted} !important; }
   /* ── Theme-aware Alert / Status colors ── */
   .alert-success { background:${t.isDark ? "rgba(16,185,129,.10)" : "rgba(16,185,129,.08)"}; border-color:${t.isDark ? "rgba(16,185,129,.30)" : "rgba(16,185,129,.25)"}; color:${t.isDark ? "#a7f3d0" : "#047857"}; }
   .alert-error   { background:${t.isDark ? "rgba(239,68,68,.10)"  : "rgba(239,68,68,.08)"};  border-color:${t.isDark ? "rgba(239,68,68,.30)"  : "rgba(239,68,68,.25)"};  color:${t.isDark ? "#fecaca" : "#b91c1c"}; }
@@ -1557,21 +1627,50 @@ const buildCSS = (t, bgImage) => `
   .text-emerald-500 { color:${t.accentFrom} !important; }
   .text-emerald-600 { color:${t.accentFrom} !important; }
   .font-semibold.text-emerald-100, .font-bold.text-emerald-100 { color:${t.textPrimary} !important; }
-  .text-red-400 { color:#dc2626 !important; }
-  .text-amber-400 { color:#d97706 !important; }
-  .text-purple-400 { color:#7c3aed !important; }
-  .text-purple-300 { color:#8b5cf6 !important; }
-  .text-blue-400 { color:#2563eb !important; }
-  .text-indigo-300 { color:#4f46e5 !important; }
+  /* Status/KPI colours live with the accent tokens below, which pick a shade
+     per theme polarity instead of hardcoding the light-mode value. */
   .bg-purple-600 { background:#7c3aed !important; }
   .bg-purple-900\\/30 { background:rgba(139,92,246,.15) !important; }
-  .bg-emerald-900\\/20, .bg-emerald-900\\/30, .bg-emerald-900\\/40, .bg-emerald-900\\/80 { background:${t.sectionGradFrom} !important; }
-  .bg-emerald-800\\/20 { background:${t.sectionGradTo} !important; }
+  .bg-emerald-900\\/10, .bg-emerald-900\\/20, .bg-emerald-900\\/30, .bg-emerald-900\\/40,
+  .bg-emerald-900\\/50, .bg-emerald-900\\/80, .bg-emerald-900\\/90,
+  .bg-slate-900\\/30, .bg-slate-900\\/50, .bg-slate-800\\/30, .bg-slate-800\\/50 { background:${t.sectionGradFrom} !important; }
+  .bg-emerald-800\\/20, .bg-emerald-800\\/30, .bg-emerald-800\\/50 { background:${t.sectionGradTo} !important; }
+  /* Sticky table headers and totals footers: near-black in the source, which
+     stayed near-black on the four light themes while the text above it was
+     repainted dark — 1.2:1. These need the opaque theme surface instead. */
+  .bg-emerald-950\\/95, .bg-emerald-950\\/90, .bg-emerald-950\\/80, .bg-emerald-950\\/40,
+  .bg-emerald-950, .bg-slate-900\\/95, .bg-slate-800,
+  /* Opaque near-black panels (the data-recovery dialog, sync panels). These
+     kept their dark surface on the four light themes while the text inside
+     them was repainted dark — unreadable at 2.1:1. */
+  .bg-slate-900, .bg-slate-950, .bg-gray-900, .bg-gray-950,
+  .bg-zinc-900, .bg-neutral-900 { background:var(--t-surface-solid) !important; }
+
+  /* Those panels were authored dark, so their body copy is text-white. Once
+     the surface follows the theme the copy has to as well — but not the
+     labels on filled accent buttons inside them, which stay white. */
+  ${SOLID_SURFACES.map((sel) => `${sel} .text-white`).join(', ')} {
+    color: var(--t-text-primary) !important;
+  }
+  ${SOLID_SURFACES.flatMap((sel) =>
+      FILLED_BUTTONS.map((btn) => `${sel} ${btn}, ${sel} ${btn} *`)).join(', ')} {
+    color: #fff !important;
+  }
   .bg-red-900\\/20, .bg-red-900\\/30 { background:rgba(239,68,68,.06) !important; }
   .bg-amber-900\\/20, .bg-amber-900\\/30 { background:rgba(245,158,11,.06) !important; }
   .bg-purple-900\\/20, .bg-purple-900\\/30 { background:rgba(139,92,246,.06) !important; }
   .bg-blue-900\\/20 { background:rgba(59,130,246,.06) !important; }
   .bg-indigo-900\\/40 { background:rgba(99,102,241,.08) !important; }
+  ${TINT_HUES.map(([hue, rgb]) => TINT_STEPS
+      .map((o) => `.bg-${hue}-900\\/${o}, .bg-${hue}-800\\/${o}`).join(', ')
+    + ` { background: rgba(${rgb}, ${t.isDark ? 0.16 : 0.09}) !important; }`).join('\n  ')}
+
+  /* Neutral text scales used by the backup and sync panels. */
+  .text-slate-500, .text-slate-400, .text-gray-500, .text-gray-600,
+  .text-zinc-500, .text-neutral-500 { color:${t.textMuted} !important; }
+  .text-slate-300, .text-gray-700, .text-zinc-400 { color:${t.textSecondary} !important; }
+  .text-slate-100, .text-slate-200, .text-gray-100 { color:${t.textPrimary} !important; }
+
   .border-emerald-700\\/30, .border-emerald-700\\/20, .border-emerald-800\\/30 { border-color:${t.cardBorder} !important; }
   .border-red-800\\/30, .border-red-800\\/40 { border-color:rgba(239,68,68,.2) !important; }
   .border-amber-800\\/30, .border-amber-800\\/40 { border-color:rgba(245,158,11,.2) !important; }
@@ -1628,11 +1727,214 @@ const buildCSS = (t, bgImage) => `
   }
   @media print {
     body * { visibility:hidden; }
-    #invoice-print,#invoice-print * { visibility:visible; color:#000 !important; background:#fff !important; }
-    #invoice-print { position:absolute; left:0; top:0; width:100%; }
+    /* #purchase-print was missing here, so printing a purchase produced a
+       blank page — every element was hidden and nothing was revealed.
+       printToPDF goes through these same rules, so the PDF export depends
+       on the document node being listed. */
+    /* Reveal the document. Colour is NOT forced to black here any more — the
+       templates carry their own print-safe palette, and overriding it stripped
+       every accent out of the printed and exported PDF. Elements that must
+       stay plain opt in with .doc-plain. */
+    #invoice-print, #invoice-print *,
+    #purchase-print, #purchase-print * { visibility:visible; }
+    #invoice-print .doc-plain, #purchase-print .doc-plain { color:#000 !important; background:#fff !important; }
+
+    /* The Simple invoice and the Purchase document are built from the app's
+       themed .card, so on a dark theme they would print dark-on-dark and
+       flood the page with ink. Re-ground them on white, then put the brand
+       accents back on the parts that carry meaning. The GST Tax Invoice is
+       NOT a .card — it ships its own print palette and is left alone. */
+    #invoice-print.card, #purchase-print.card,
+    #invoice-print.card *, #purchase-print.card * {
+      background-color:#fff !important;
+      background-image:none !important;
+      color:#0f172a !important;
+      border-color:#cbd5e1 !important;
+      box-shadow:none !important;
+      -webkit-text-fill-color:#0f172a !important;
+    }
+    /* Brand band across the top of the document, and a reversed-out table
+       head — the same two devices the GST template uses, so a printed Simple
+       invoice and a printed Tax Invoice look like they came from one store. */
+    #invoice-print.card .doc-band, #purchase-print.card .doc-band {
+      background:linear-gradient(135deg,#047857,#065f46) !important;
+      margin:-2rem -2rem 1.5rem !important;
+      padding:1.25rem 1.5rem !important;
+      border:0 !important;
+      border-radius:0 !important;
+    }
+    #invoice-print.card .doc-band *, #purchase-print.card .doc-band * {
+      color:#fff !important;
+      -webkit-text-fill-color:#fff !important;
+      background:transparent !important;
+      border-color:rgba(255,255,255,.3) !important;
+    }
+    #invoice-print.card .doc-band .doc-accent, #purchase-print.card .doc-band .doc-accent {
+      color:#fff !important; -webkit-text-fill-color:#fff !important;
+    }
+    #invoice-print.card thead tr, #purchase-print.card thead tr {
+      background-color:#047857 !important;
+    }
+    #invoice-print.card thead th, #purchase-print.card thead th {
+      color:#fff !important; -webkit-text-fill-color:#fff !important;
+      background-color:#047857 !important;
+    }
+    #invoice-print.card .section-header, #purchase-print.card .section-header {
+      background-color:#ecfdf5 !important;
+    }
+    /* Zebra striping, matching the GST template. */
+    #invoice-print.card tbody tr:nth-child(even), #purchase-print.card tbody tr:nth-child(even) {
+      background-color:#f8fafc !important;
+    }
+    #invoice-print.card tbody tr:nth-child(even) td, #purchase-print.card tbody tr:nth-child(even) td {
+      background-color:#f8fafc !important;
+    }
+    #invoice-print.card .doc-accent, #purchase-print.card .doc-accent {
+      color:#047857 !important; -webkit-text-fill-color:#047857 !important;
+    }
+    /* Headings, totals and the store name stay brand green. */
+    #invoice-print.card .page-title, #purchase-print.card .page-title,
+    #invoice-print.card h1, #purchase-print.card h1,
+    #invoice-print.card h2, #purchase-print.card h2,
+    #invoice-print.card .text-emerald-300, #purchase-print.card .text-emerald-300,
+    #invoice-print.card .text-emerald-400, #purchase-print.card .text-emerald-400 {
+      color:#047857 !important;
+      -webkit-text-fill-color:#047857 !important;
+      background-image:none !important;
+    }
+    #invoice-print.card .text-red-400, #purchase-print.card .text-red-400 { color:#b91c1c !important; -webkit-text-fill-color:#b91c1c !important; }
+    #invoice-print.card .text-amber-400, #purchase-print.card .text-amber-400 { color:#b45309 !important; -webkit-text-fill-color:#b45309 !important; }
+    /* Backgrounds are decoration to a browser and get dropped by default;
+       on an invoice the header band and table stripes are the design. */
+    #invoice-print, #invoice-print *, #purchase-print, #purchase-print * {
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    #invoice-print, #purchase-print { position:absolute; left:0; top:0; width:100%; }
     .no-print { display:none !important; }
   }
+
+  /* ── Theme bridge ───────────────────────────────────────────────────────────
+     The pages were written with ~1500 hardcoded Tailwind colour utilities, which
+     is why "font colors auto-adapt to each theme" was never actually true and why
+     a contrast audit found 119 failing text nodes on the default theme alone.
+     Rewriting every call site is a large mechanical change; mapping the handful
+     of offending utilities onto the theme tokens fixes all of them at once and
+     keeps a single place to reason about text colour.
+
+     NEW CODE SHOULD USE .t-muted / .t-secondary / .t-primary DIRECTLY —
+     this block exists to carry the existing pages over, not to be extended. */
+
+  /* Muted/label text. The /50 and /60 opacity variants measured 3.6:1 - 4.4:1;
+     opacity can never adapt per theme because it only thins one fixed hue. */
+  .text-emerald-500\\/50, .text-emerald-500\\/60, .text-emerald-500\\/70,
+  .text-emerald-600\\/50, .text-emerald-600\\/60, .text-emerald-600\\/70,
+  .text-emerald-400\\/50, .text-emerald-400\\/60,
+  .text-emerald-600\\/40, .text-emerald-500\\/40 { color: ${t.textMuted} !important; }
+
+  /* Secondary text and headings inside cards. */
+  .text-emerald-400\\/70, .text-emerald-400\\/80, .text-emerald-300\\/70,
+  .text-emerald-400, .text-emerald-500 { color: ${t.textSecondary} !important; }
+
+  /* Body/primary text: emerald-100/200/300 are near-white and vanish on the
+     four light themes. */
+  .text-emerald-100, .text-emerald-200, .text-emerald-300 { color: ${t.textPrimary} !important; }
+
+  /* KPI figures and status text. */
+  .text-blue-400,.text-blue-300   { color: var(--t-accent-blue) !important; }
+  .text-green-400,.text-green-300 { color: var(--t-accent-green) !important; }
+  .text-purple-400,.text-purple-300 { color: var(--t-accent-purple) !important; }
+  .text-cyan-400,.text-cyan-300   { color: var(--t-accent-cyan) !important; }
+  .text-red-400,.text-red-300     { color: var(--t-accent-red) !important; }
+  .text-amber-400,.text-amber-300 { color: var(--t-accent-amber) !important; }
+  .text-orange-400,.text-orange-300 { color: var(--t-accent-orange) !important; }
+  .text-pink-400,.text-pink-300   { color: var(--t-accent-pink) !important; }
+  .text-teal-400,.text-teal-300   { color: var(--t-accent-teal) !important; }
+  .text-indigo-400,.text-indigo-300 { color: var(--t-accent-indigo) !important; }
+  .text-violet-400,.text-violet-300 { color: var(--t-accent-violet) !important; }
+  .text-yellow-400,.text-yellow-300 { color: var(--t-accent-yellow) !important; }
+
+  /* transition-all animates layout properties too (width/height/padding),
+     which forces reflow on hover. Narrow it to the properties that are
+     actually being animated. */
+  .transition-all {
+    transition-property: color, background-color, border-color, fill, stroke,
+      opacity, box-shadow, transform !important;
+  }
+
+  /* Filled emerald surfaces carry white labels (selected tab, primary button).
+     emerald-500 and -600 give white only 2.5:1 and 3.8:1; -700 clears 5.5:1.
+     The /20-style translucent variants are different class names and are left
+     alone — they carry coloured text, not white. */
+  .bg-emerald-600, .bg-emerald-500 { background-color: #047857 !important; }
+  .hover\\:bg-emerald-500:hover { background-color: #065f46 !important; }
+
+  /* Text on a filled accent surface keeps its own contrast — don't let the
+     colour rules above repaint it. */
+  .t-btn-grad .text-white, button.t-btn-grad, .bg-emerald-600, .bg-emerald-500 { color: #fff !important; }
+
+  /* ── Printed documents opt out of the theme bridge ──────────────────────────
+     The GST invoice is a WHITE page rendered inside a dark-themed app. The
+     compatibility rules above are written for dark cards, so they were
+     repainting its body text light green on white — "Bank details not
+     configured" measured 1.9:1 and the delivery item 1.5:1. The document
+     carries its own palette and re-asserts it here, at a specificity the
+     bridge can't beat. (#invoice-print.card is the Simple layout, which IS
+     a themed card on screen and is handled in @media print instead.) */
+  /* .doc-status is excluded throughout: a status pill's colour IS its meaning
+     (green paid / amber partial / red unpaid), so it keeps the inline colour
+     the template gives it rather than being forced to ink or to white. */
+  #invoice-print:not(.card),
+  #invoice-print:not(.card) *:not(.doc-status) {
+    color: ${DOC_INK} !important;
+    -webkit-text-fill-color: ${DOC_INK} !important;
+  }
+  #invoice-print:not(.card) .doc-band,
+  #invoice-print:not(.card) .doc-band *:not(.doc-status),
+  #invoice-print:not(.card) thead th:not(.doc-status) {
+    color: #fff !important;
+    -webkit-text-fill-color: #fff !important;
+  }
+  /* -webkit-text-fill-color INHERITS and beats the color property when
+     painting, so the band's white fill leaked onto the status pill even
+     though the selectors above exclude it. The pill hands painting back to
+     its own colour here. (No backticks in these comments — the whole block
+     is a template literal.) */
+  #invoice-print:not(.card) .doc-status {
+    -webkit-text-fill-color: currentColor !important;
+  }
+  #invoice-print:not(.card) .doc-muted {
+    color: ${DOC_MUTED} !important;
+    -webkit-text-fill-color: ${DOC_MUTED} !important;
+  }
+  #invoice-print:not(.card) .doc-accent {
+    color: ${DOC_ACCENT} !important;
+    -webkit-text-fill-color: ${DOC_ACCENT} !important;
+  }
+
+  /* ── Type scale ─────────────────────────────────────────────────────────────
+     12px/700 uppercase was the app's default table header: at that size weight
+     700 costs legibility rather than buying emphasis. Lighter weight, a touch
+     more size, and letter-spacing reads better and still looks like a header. */
+  th, .thead-sticky th {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+  }
+
+  /* ── Gradient page titles ───────────────────────────────────────────────────
+     -webkit-text-fill-color:transparent makes the heading invisible under
+     Windows High Contrast / forced-colors, where background-clip is dropped
+     but the transparent fill is not. */
+  @media (forced-colors: active) {
+    .page-title {
+      -webkit-text-fill-color: currentColor;
+      background: none;
+      color: CanvasText;
+    }
+  }
 `;
+};
 
 // ── Local Backup Section Component ────────────────────────────────────────────
 function LocalBackupSection({ 
@@ -2307,9 +2609,23 @@ export default function App() {
     setActivity((p) => [{ id: newId(p), text, time, type }, ...p].slice(0, MAX_ACTIVITY_LOG_SIZE));
   };
 
+  // Set by global search so the destination page opens already filtered to the
+  // record that was picked. Mirrors how itemsStockFilter is threaded.
+  const [searchPrefill, setSearchPrefill] = useState("");
+
   const lowStockCount = useMemo(() => items.filter((i) => (i.minStock || 0) > 0 && i.stock <= (i.minStock || 0)).length, [items]);
   const expiringCount = useMemo(() => items.filter((i) => { const d = daysUntilExpiry(i.expiryDate); return d !== null && d >= 0 && d <= 60; }).length, [items]);
   const overdueCount = useMemo(() => invoices.filter(isOverdue).length, [invoices]);
+
+  // Hiding a nav link is not access control: renderPage() switched on `page`
+  // with no role check, so a restricted page stayed reachable via a stale
+  // persisted route or one devtools call. Bounce out of it instead.
+  // MUST stay above the `if (!currentUser) return <LoginPage/>` below — a hook
+  // after an early return runs conditionally and React throws
+  // "Rendered more hooks than during the previous render".
+  useEffect(() => {
+    if (currentUser && !canViewPage(currentUser, page)) setPage("dashboard");
+  }, [currentUser, page]);
 
   // ✅ Global Auto-Backup to Google Drive (works on ALL pages)
   const globalBackupData = useMemo(() => ({
@@ -2624,7 +2940,7 @@ export default function App() {
     setBackupStatus(getBackupStatus());
   };
 
-  const props = { items, setItems, customers, setCustomers, invoices, setInvoices, users, setUsers, activity, setActivity, user: currentUser, addActivity, storeInfo, setStoreInfo, categories, setCategories, categoryGst, setCategoryGst, onAddCategory, onRemoveCategory, invoiceState, setInvoiceState, companies, setCompanies, purchases, setPurchases, purchaseState, setPurchaseState, setPage, setBgImageLocal, purchaseItems, setPurchaseItems, purchaseCategories, setPurchaseCategories, itemsStockFilter, setItemsStockFilter, otherExpenses, setOtherExpenses };
+  const props = { searchPrefill, setSearchPrefill, items, setItems, customers, setCustomers, invoices, setInvoices, users, setUsers, activity, setActivity, user: currentUser, addActivity, storeInfo, setStoreInfo, categories, setCategories, categoryGst, setCategoryGst, onAddCategory, onRemoveCategory, invoiceState, setInvoiceState, companies, setCompanies, purchases, setPurchases, purchaseState, setPurchaseState, setPage, setBgImageLocal, purchaseItems, setPurchaseItems, purchaseCategories, setPurchaseCategories, itemsStockFilter, setItemsStockFilter, otherExpenses, setOtherExpenses };
 
   // Dashboard props with backup status
   const dashboardProps = {
@@ -2642,6 +2958,9 @@ export default function App() {
   };
 
   const renderPage = () => {
+    // Belt and braces: the effect above corrects `page` on the next tick, but
+    // this render still has the old value, so refuse to mount the page now.
+    if (currentUser && !canViewPage(currentUser, page)) return <Dashboard {...dashboardProps} />;
     switch (page) {
       case "customers": return <CustomersPage {...props} />;
       case "items": return <ItemsPage {...props} />;
@@ -2743,7 +3062,7 @@ export default function App() {
       {!isOnline && <OfflineBanner pendingChanges={pendingChanges} />}
       {isSyncing && <SyncingIndicator />}
       <div className="flex min-h-screen app-bg">
-        <Sidebar page={page} setPage={setPage} user={currentUser} onLogout={handleLogout} storeInfo={storeInfo} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
+        <Sidebar page={page} setPage={setPage} user={currentUser} storeInfo={storeInfo} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
         <div className="ml-56 flex-1 flex flex-col min-h-screen">
           <header className="t-header border-b px-3 md:px-6 py-7 flex items-center justify-between no-print shadow-sm sticky top-0 z-30" style={{ backdropFilter:"blur(14px)" }} role="banner">
             <div className="flex items-center gap-3 min-w-0">
@@ -2769,14 +3088,24 @@ export default function App() {
                 </div>
               )}
             </div>
-            <div className="flex items-center gap-2 md:gap-3 flex-wrap">
-              {lowStockCount > 0 && <button onClick={() => setPage("items")} className="flex items-center gap-1 bg-red-900/30 text-red-400 text-xs font-bold px-2 md:px-3 py-1.5 rounded-full border border-red-800/40">⚠️ <span className="hidden md:inline">{lowStockCount} Low Stock</span><span className="md:hidden">{lowStockCount}</span></button>}
-              {expiringCount > 0 && <button onClick={() => setPage("items")} className="flex items-center gap-1 bg-amber-900/30 text-amber-400 text-xs font-bold px-2 md:px-3 py-1.5 rounded-full border border-amber-800/40">🕐 <span className="hidden md:inline">{expiringCount} Expiring</span><span className="md:hidden">{expiringCount}</span></button>}
-              {overdueCount > 0 && <button onClick={() => setPage("invoices")} className="flex items-center gap-1 bg-purple-900/30 text-purple-400 text-xs font-bold px-2 md:px-3 py-1.5 rounded-full border border-purple-800/40">💰 <span className="hidden md:inline">{overdueCount} Overdue</span><span className="md:hidden">{overdueCount}</span></button>}
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold t-btn-grad">{currentUser?.name?.[0] || currentUser?.email?.[0]?.toUpperCase() || "U"}</div>
-                <div className="text-sm font-semibold t-primary">{currentUser?.name || currentUser?.email || "User"}</div>
-              </div>
+            <div className="flex items-center gap-2 md:gap-3">
+              <GlobalSearch
+                customers={customers} items={items} invoices={invoices}
+                setPage={setPage} setSearchPrefill={setSearchPrefill}
+                onOpenInvoice={(inv) => { setInvoiceState({ view: "detail", custId: "", invItems: [], selected: inv }); setPage("invoices"); }}
+              />
+              <QuickCreateMenu
+                user={currentUser}
+                setPage={setPage}
+                onNewInvoice={() => { setInvoiceState({ view: "create", custId: "", invItems: [], selected: null }); setPage("invoices"); }}
+              />
+              {/* One bell instead of three always-on badges: constant width
+                  whatever the counts, and silent when nothing is wrong. */}
+              <AlertsBell
+                lowStock={lowStockCount} expiring={expiringCount} overdue={overdueCount}
+                setPage={setPage} setItemsStockFilter={setItemsStockFilter}
+              />
+              <AccountMenu user={currentUser} page={page} setPage={setPage} onLogout={handleLogout} />
             </div>
           </header>
           <main id="main-content" className="flex-1 p-3 md:p-6 t-main" role="main" tabIndex="-1">{renderPage()}</main>

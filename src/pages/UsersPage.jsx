@@ -13,33 +13,9 @@ import { registerLocal } from "../services/localAuth";
 const newId = (arr) => arr.length === 0 ? 1 : Math.max(...arr.map((x) => x.id || 0)) + 1;
 
 // Role definitions
-export const ROLES = {
-  manager: {
-    label: "Manager",
-    color: "purple",
-    description: "Full access to all features",
-    permissions: ["dashboard", "customers", "items", "invoices", "purchases", "users", "settings", "delete", "edit_price", "view_reports"]
-  },
-  staff: {
-    label: "Staff",
-    color: "emerald",
-    description: "Limited access - Sales & basic operations",
-    permissions: ["dashboard", "customers", "items", "invoices"]
-  }
-};
-
-// Check if user has permission
-export const hasPermission = (user, permission) => {
-  if (!user) return false;
-  const role = user.role || "staff";
-  const roleConfig = ROLES[role] || ROLES.staff;
-  return roleConfig.permissions.includes(permission);
-};
-
-// Check if user is manager
-export const isManager = (user) => {
-  return user?.role === "manager" || user?.role === "admin";
-};
+// The role model lives in utils/permissions.js — one place, actually enforced.
+// Re-exported here so existing imports (pages/index.js) keep working.
+export { ROLES, isManager, can } from "../utils/permissions";
 
 export default function UsersPage({ users, setUsers, currentUser }) {
   const [modal, setModal] = useState(null);

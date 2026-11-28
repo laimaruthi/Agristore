@@ -1,5 +1,10 @@
 // ── Form Components with Validation ──────────────────────────────────────────
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
+import { Input } from './UIComponents';
+import {
+  num, round2, fmtCurrency, gstRate,
+  splitInclusive, exclusiveFromInclusive, inclusiveFromExclusive,
+} from '../utils/helpers';
 
 // Input field with validation
 export function FormInput({
@@ -526,3 +531,109 @@ export function ManageCategoriesModal({ categories, categoryGst = {}, setCategor
 }
 
 export default FormInput;
+
+// ── Tax-Inclusive Price Field ────────────────────────────────────────────────
+// Lets a price be typed either way round. `value`/`onChange` ALWAYS speak the
+// tax-exclusive base price (a string) — that is what the rest of the app
+// stores and what lineBase() expects — so dropping this in place of a plain
+// Input changes nothing downstream. Tick the box and the number in the field
+// becomes the all-in figure off a price tag or supplier bill; the component
+// back-solves the base and feeds that out through onChange.
+export function InclusivePriceField({
+  label = "Price (₹)",
+  value,
+  onChange,
+  cgst,
+  sgst,
+  placeholder = "0",
+  hint,
+  toggleLabel = "This price includes GST",
+  disabled = false,
+}) {
+  const [inclusive, setInclusive] = useState(false);
+  // What the user literally typed while in inclusive mode. Kept separate from
+  // `value` because the derived base is rounded to paise — echoing it back
+  // through the input would make the digits jump while typing.
+  const [draft, setDraft] = useState("");
+
+  // In inclusive mode the typed all-in figure is the source of truth, so the
+  // base has to be re-derived whenever the GST rate moves under it — picking a
+  // category rewrites cgst/sgst, and without this the stored base would keep
+  // the old rate's arithmetic and be silently wrong.
+  useEffect(() => {
+    if (!inclusive) return;
+    onChange(String(round2(exclusiveFromInclusive(draft, cgst, sgst))));
+    // onChange is an inline arrow at every call site; depending on it would
+    // re-run this on each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inclusive, draft, cgst, sgst]);
+
+  const toggle = (on) => {
+    // Carry the figure across so the number on screen keeps its meaning:
+    // ₹100 excl. becomes ₹118 incl., not a blank box.
+    if (on) setDraft(String(round2(inclusiveFromExclusive(value, cgst, sgst))));
+    setInclusive(on);
+  };
+
+  const split = splitInclusive(
+    inclusive ? draft : inclusiveFromExclusive(value, cgst, sgst),
+    cgst,
+    sgst
+  );
+  const hasGst = gstRate(cgst, sgst) > 0;
+
+  return (
+    <div>
+      <Input
+        label={label}
+        type="number"
+        min={0}
+        step="0.01"
+        value={inclusive ? draft : value}
+        onChange={(e) => (inclusive ? setDraft(e.target.value) : onChange(e.target.value))}
+        placeholder={placeholder}
+        hint={disabled ? "Only a manager can change prices" : hint}
+        disabled={disabled}
+        readOnly={disabled}
+      />
+      <label className="flex items-center gap-2 mt-1.5 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={inclusive}
+          onChange={(e) => toggle(e.target.checked)}
+          disabled={disabled}
+          className="accent-emerald-500 w-3.5 h-3.5 disabled:opacity-40"
+        />
+        <span className="text-xs text-emerald-400/70">{toggleLabel}</span>
+      </label>
+      {/* The breakdown is shown in both directions — typing a base price and
+          wanting to know the shelf price is just as common as the reverse. */}
+      {hasGst && (
+        <div className="mt-2 rounded-xl border border-emerald-700/30 bg-emerald-900/20 px-3 py-2 space-y-1">
+          <Row label="Base price" value={split.base} strong={inclusive} />
+          <Row label={`CGST (${num(cgst)}%)`} value={split.cgst} />
+          <Row label={`SGST (${num(sgst)}%)`} value={split.sgst} />
+          <div className="border-t border-emerald-700/30 pt-1">
+            <Row label="Inclusive total" value={split.total} strong={!inclusive} />
+          </div>
+        </div>
+      )}
+      {!hasGst && (
+        <p className="mt-1.5 text-xs text-emerald-500/50">
+          Set CGST / SGST below to split this price.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Row({ label, value, strong }) {
+  return (
+    <div className="flex justify-between text-xs">
+      <span className="text-emerald-400/60">{label}</span>
+      <span className={strong ? "font-bold text-emerald-300" : "text-emerald-300/80"}>
+        {fmtCurrency(value)}
+      </span>
+    </div>
+  );
+}

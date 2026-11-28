@@ -6,6 +6,8 @@ import { describe, it, expect } from 'vitest';
 import {
   num, round2, fmtCurrency,
   lineBase, lineTax, lineTotal, lineCost, invoiceCOGS,
+  gstRate, splitInclusive, exclusiveFromInclusive, inclusiveFromExclusive,
+  lineBaseR, lineCgst, lineSgst, lineTotalR, documentTotals, gstSummary,
 } from '../utils/helpers';
 
 describe('num (numeric coercion guard)', () => {
@@ -82,6 +84,166 @@ describe('line-item math', () => {
     expect(lineTax({ qty: 5, price: 10 })).toBe(0); // no gst → 0 tax, not NaN
     expect(lineTotal({ qty: 1, price: 10 })).toBe(10);
     expect(lineCost({ qty: 4 })).toBe(0); // no cost recorded
+  });
+});
+
+describe('tax-inclusive split', () => {
+  it('backs the base price out of an all-in figure', () => {
+    const s = splitInclusive(118, 9, 9);
+    expect(s.base).toBe(100);
+    expect(s.cgst).toBe(9);
+    expect(s.sgst).toBe(9);
+    expect(s.total).toBe(118);
+  });
+
+  it('is the exact inverse of lineTax for one unit', () => {
+    const s = splitInclusive(118, 9, 9);
+    const line = { qty: 1, price: s.base, discount: 0, cgst: 9, sgst: 9 };
+    expect(round2(lineTotal(line))).toBe(118);
+  });
+
+  it('base + cgst + sgst always reconciles to the total exactly', () => {
+    // Amounts chosen to land on rounding boundaries (100/1.18 = 84.7457…).
+    for (const [amt, c, g] of [[100, 9, 9], [999.99, 6, 6], [0.01, 2.5, 2.5], [57, 14, 14], [1234.56, 9, 9]]) {
+      const s = splitInclusive(amt, c, g);
+      expect(round2(s.base + s.cgst + s.sgst)).toBe(s.total);
+      expect(s.tax).toBe(round2(s.cgst + s.sgst));
+    }
+  });
+
+  it('apportions tax in the ratio of the two rates, not blindly in half', () => {
+    const s = splitInclusive(118, 12, 6);
+    expect(s.base).toBe(100);
+    expect(s.cgst).toBe(12);
+    expect(s.sgst).toBe(6);
+  });
+
+  it('treats a zero-GST item as all base — no divide-by-zero', () => {
+    const s = splitInclusive(250, 0, 0);
+    expect(s).toEqual({ base: 250, cgst: 0, sgst: 0, tax: 0, total: 250 });
+  });
+
+  it('coerces string inputs and never yields NaN', () => {
+    expect(splitInclusive('118', '9', '9').base).toBe(100);
+    const s = splitInclusive(undefined, null, NaN);
+    expect(s.base).toBe(0);
+    expect(s.tax).toBe(0);
+  });
+
+  it('round-trips exclusive → inclusive → exclusive', () => {
+    expect(round2(exclusiveFromInclusive(inclusiveFromExclusive(250, 6, 6), 6, 6))).toBe(250);
+    expect(round2(inclusiveFromExclusive(100, 9, 9))).toBe(118);
+  });
+
+  it('gstRate sums the two halves as a fraction', () => {
+    expect(gstRate(9, 9)).toBeCloseTo(0.18);
+    expect(gstRate('2.5', '2.5')).toBeCloseTo(0.05);
+    expect(gstRate(undefined, undefined)).toBe(0);
+  });
+});
+
+describe('printed document must foot', () => {
+  // Amounts picked so the per-line tax lands on a half-paise — the case that
+  // used to make the printed CGST column disagree with the CGST total row.
+  const awkward = [
+    { qty: 3, price: 33.33, discount: 0, cgst: 9, sgst: 9 },
+    { qty: 1, price: 0.05, discount: 0, cgst: 9, sgst: 9 },
+    { qty: 7, price: 14.99, discount: 5, cgst: 9, sgst: 9 },
+  ];
+
+  it('the CGST and SGST columns add up to their totals', () => {
+    const t = documentTotals(awkward);
+    expect(round2(awkward.reduce((s, l) => s + lineCgst(l), 0))).toBe(t.cgst);
+    expect(round2(awkward.reduce((s, l) => s + lineSgst(l), 0))).toBe(t.sgst);
+  });
+
+  it('the line Total column adds up to the grand total', () => {
+    const t = documentTotals(awkward);
+    expect(round2(awkward.reduce((s, l) => s + lineTotalR(l), 0))).toBe(t.total);
+  });
+
+  it('the Taxable column adds up to the subtotal', () => {
+    const t = documentTotals(awkward);
+    expect(round2(awkward.reduce((s, l) => s + lineBaseR(l), 0))).toBe(t.subtotal);
+  });
+
+  it('subtotal + totalTax === total, and totalTax === cgst + sgst', () => {
+    for (const items of [awkward, [{ qty: 1, price: 0.01, cgst: 2.5, sgst: 2.5 }], []]) {
+      const t = documentTotals(items);
+      expect(round2(t.subtotal + t.totalTax)).toBe(t.total);
+      expect(round2(t.cgst + t.sgst)).toBe(t.totalTax);
+    }
+  });
+
+  it('each printed line is self-verifiable: CGST === Taxable x rate', () => {
+    for (const l of awkward) {
+      expect(lineCgst(l)).toBe(round2(lineBaseR(l) * l.cgst / 100));
+      expect(lineTotalR(l)).toBe(round2(lineBaseR(l) + lineCgst(l) + lineSgst(l)));
+    }
+  });
+
+  it('handles missing items and zero-GST lines without NaN', () => {
+    expect(documentTotals()).toEqual({ subtotal: 0, cgst: 0, sgst: 0, totalTax: 0, total: 0 });
+    const t = documentTotals([{ qty: 2, price: 50 }]);
+    expect(t).toEqual({ subtotal: 100, cgst: 0, sgst: 0, totalTax: 0, total: 100 });
+  });
+});
+
+describe('gstSummary (GST-wise sales)', () => {
+  const invoices = [
+    { id: 'A', items: [
+      { qty: 2, price: 100, discount: 0, cgst: 9, sgst: 9 },   // 18% slab
+      { qty: 1, price: 50,  discount: 0, cgst: 2.5, sgst: 2.5 }, // 5% slab
+    ] },
+    { id: 'B', items: [
+      { qty: 3, price: 10, discount: 0, cgst: 9, sgst: 9 },    // 18% slab again
+      { qty: 1, price: 80, discount: 0 },                       // no GST → 0% slab
+    ] },
+  ];
+
+  it('groups lines by combined rate, lowest slab first', () => {
+    const { rows } = gstSummary(invoices);
+    expect(rows.map((r) => r.rate)).toEqual([0, 5, 18]);
+  });
+
+  it('sums taxable value and the CGST/SGST split per slab', () => {
+    const { rows } = gstSummary(invoices);
+    const s18 = rows.find((r) => r.rate === 18);
+    expect(s18.taxable).toBe(230);   // 200 + 30
+    expect(s18.cgst).toBe(20.7);
+    expect(s18.sgst).toBe(20.7);
+    expect(s18.tax).toBe(41.4);
+    expect(s18.total).toBe(271.4);
+    expect(s18.lines).toBe(2);
+  });
+
+  it('keeps zero-rated sales as their own 0% slab, not dropped', () => {
+    const { rows } = gstSummary(invoices);
+    const s0 = rows.find((r) => r.rate === 0);
+    expect(s0.taxable).toBe(80);
+    expect(s0.tax).toBe(0);
+  });
+
+  it('slab rows add up to the grand totals', () => {
+    const { rows, totals } = gstSummary(invoices);
+    expect(round2(rows.reduce((s, r) => s + r.taxable, 0))).toBe(totals.taxable);
+    expect(round2(rows.reduce((s, r) => s + r.cgst, 0))).toBe(totals.cgst);
+    expect(round2(rows.reduce((s, r) => s + r.sgst, 0))).toBe(totals.sgst);
+    expect(round2(rows.reduce((s, r) => s + r.total, 0))).toBe(totals.total);
+  });
+
+  it('agrees with documentTotals over the same invoices', () => {
+    const { totals } = gstSummary(invoices);
+    const perDoc = invoices.map((i) => documentTotals(i.items));
+    expect(totals.taxable).toBe(round2(perDoc.reduce((s, d) => s + d.subtotal, 0)));
+    expect(totals.tax).toBe(round2(perDoc.reduce((s, d) => s + d.totalTax, 0)));
+    expect(totals.total).toBe(round2(perDoc.reduce((s, d) => s + d.total, 0)));
+  });
+
+  it('handles no invoices and malformed rows without throwing', () => {
+    expect(gstSummary()).toEqual({ rows: [], totals: { taxable: 0, cgst: 0, sgst: 0, tax: 0, total: 0, invoices: 0 } });
+    expect(gstSummary([{ id: 'x' }]).rows).toEqual([]);
+    expect(gstSummary([{ items: [{}] }]).rows[0].rate).toBe(0);
   });
 });
 

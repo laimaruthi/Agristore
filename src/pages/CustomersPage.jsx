@@ -1,8 +1,9 @@
 // ── Customers Page ────────────────────────────────────────────────────────────
 // Customer management with CRUD, import/export, and history
 
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import * as XLSX from 'xlsx';
+import { can } from '../utils/permissions';
 import { 
   Modal, 
   Input, 
@@ -34,9 +35,18 @@ export function CustomersPage({
   setInvoiceState, 
   setPage, 
   user, 
-  addActivity 
+  addActivity,
+  searchPrefill, setSearchPrefill
 }) {
-  const [search, setSearch] = useState("");
+  // Global header search hands the page a term so a picked result lands here
+  // already filtered. Consumed once, then cleared so it can't re-apply on a
+  // later visit or fight the user's own typing.
+  const [search, setSearch] = useState(searchPrefill || "");
+  useEffect(() => {
+    if (!searchPrefill) return;
+    setSearch(searchPrefill);
+    setSearchPrefill?.("");
+  }, [searchPrefill, setSearchPrefill]);
   const [dueFilter, setDueFilter] = useState("all"); // all, withDue, noDue
   const [overdueFilter, setOverdueFilter] = useState("all"); // all, overdue, none
   const [deliveryFilter, setDeliveryFilter] = useState("all"); // all, pending, done
@@ -95,7 +105,8 @@ export function CustomersPage({
   const csvRef = useRef(null);
   const xlsxRef = useRef(null);
   const [xlsxPreview, setXlsxPreview] = useState(null);
-  const canEdit = true;
+  const canEdit = true;                               // staff may create/edit
+  const canDelete = can(user, "delete_customers");    // deleting is manager-only
 
   // Annotated customers: single pass to compute all per-customer aggregates
   const annotated = useMemo(() => {
@@ -217,6 +228,8 @@ export function CustomersPage({
   
   const del = () => { 
     if (!deleteConfirm) return; 
+    // Hiding the button is not enforcement — guard the action itself.
+    if (!canDelete) { showToast("Only a manager can delete a customer", "error"); setDeleteConfirm(null); return; }
     const name = deleteConfirm.name;
     setCustomers((p) => p.filter((c) => c.id !== deleteConfirm.id)); 
     setDeleteConfirm(null); 
@@ -530,7 +543,7 @@ export function CustomersPage({
                           )}
                           <Btn size="sm" variant="secondary" onClick={() => setHistoryCustomer(historyCustomer?.id === c.id ? null : c)}>📋 History</Btn>
                           {canEdit && <Btn size="sm" variant="outline" onClick={() => openEdit(c)}>Edit</Btn>}
-                          {canEdit && <Btn size="sm" variant="danger" onClick={() => setDeleteConfirm(c)}>Delete</Btn>}
+                          {canDelete && <Btn size="sm" variant="danger" onClick={() => setDeleteConfirm(c)}>Delete</Btn>}
                         </div>
                       </td>
                     </tr>

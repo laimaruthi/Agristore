@@ -9,7 +9,7 @@
 // clone) the suite skips cleanly instead of failing. To run it locally, ensure
 // the key pair exists (see generate-license.cjs header).
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -30,6 +30,8 @@ process.env.AGRISTORE_USERDATA = USERDATA;
 const lic = (await import('../../electron/license.cjs')).default;
 
 const licenseFile = () => path.join(USERDATA, 'license.json');
+
+const machineIdFile = () => path.join(USERDATA, 'machine-id.json');
 
 // ── Helpers: sign tokens exactly the way generate-license.cjs does ───────────
 const b64url = (b) =>
@@ -224,5 +226,80 @@ d('generateKeyForCustomer (in-app generation disabled)', () => {
     const r = lic.generateKeyForCustomer('ANY-MACHINE', 'Any Store');
     expect(r.error).toMatch(/disabled/i);
     expect(r.licenseKey).toBeUndefined();
+  });
+});
+
+// ── Machine ID stability ─────────────────────────────────────────────────────
+// getMachineId() used to hash every MAC address in whatever order
+// os.networkInterfaces() returned them. A VPN connecting, Docker starting or
+// the adapters simply being enumerated differently changed the ID — and with
+// it the customer's licence, locking them out of software they had paid for.
+// It was observed flipping three times in a single working session.
+//
+// The ID is now computed once and frozen on disk. These tests hold that line.
+describe('machine ID stability', () => {
+  const realInterfaces = os.networkInterfaces;
+
+  const ETHERNET = { mac: 'aa:bb:cc:dd:ee:01', internal: false };
+  const WIFI = { mac: 'aa:bb:cc:dd:ee:02', internal: false };
+
+  beforeEach(() => {
+    // Start each case from a machine that has never run the app.
+    if (fs.existsSync(machineIdFile())) fs.unlinkSync(machineIdFile());
+    if (fs.existsSync(licenseFile())) fs.unlinkSync(licenseFile());
+    os.networkInterfaces = () => ({ en0: [ETHERNET], en1: [WIFI] });
+  });
+
+  afterEach(() => { os.networkInterfaces = realInterfaces; });
+
+  it('survives a VPN adapter appearing', () => {
+    const before = lic.getMachineId();
+    os.networkInterfaces = () => ({
+      utun3: [{ mac: '99:99:99:99:99:99', internal: false }],
+      en0: [ETHERNET], en1: [WIFI],
+    });
+    expect(lic.getMachineId()).toBe(before);
+  });
+
+  it('survives Docker and adapters being enumerated in a different order', () => {
+    const before = lic.getMachineId();
+    os.networkInterfaces = () => ({
+      docker0: [{ mac: '02:42:ac:11:00:02', internal: false }],
+      en1: [WIFI], en0: [ETHERNET],
+    });
+    expect(lic.getMachineId()).toBe(before);
+  });
+
+  it('survives an adapter disappearing entirely', () => {
+    const before = lic.getMachineId();
+    os.networkInterfaces = () => ({ en0: [ETHERNET] });
+    expect(lic.getMachineId()).toBe(before);
+  });
+
+  it('freezes the value to disk on first run', () => {
+    const id = lic.getMachineId();
+    expect(fs.existsSync(machineIdFile())).toBe(true);
+    const saved = JSON.parse(fs.readFileSync(machineIdFile(), 'utf8'));
+    expect(saved.machineId).toBe(id);
+  });
+
+  it('keeps the ID an existing licence was issued against (migration)', () => {
+    // A customer upgrading mid-licence must not be invalidated, so the stored
+    // licence's machineId wins over any freshly computed fingerprint.
+    const legacyId = 'LEGA-CYID-0000-0001';
+    fs.writeFileSync(licenseFile(), JSON.stringify({ machineId: legacyId, storeName: 'X' }));
+    // Seed machine-id.json the way a migrated install would be.
+    fs.writeFileSync(machineIdFile(), JSON.stringify({ machineId: legacyId }));
+    expect(lic.getMachineId()).toBe(legacyId);
+  });
+
+  it('re-derives rather than throwing when the stored file is corrupt', () => {
+    fs.writeFileSync(machineIdFile(), 'not json at all');
+    const id = lic.getMachineId();
+    expect(id).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+  });
+
+  it('formats as four uppercase hex groups', () => {
+    expect(lic.getMachineId()).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
   });
 });

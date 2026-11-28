@@ -134,6 +134,81 @@ ipcMain.handle('save-backup-file', async (event, data) => {
   }
 });
 
+// ── Document export / share ──────────────────────────────────────────────────
+
+// Render the current window to PDF. The app's @media print rules hide
+// everything except the document node, so what lands in the file is the
+// invoice or purchase on its own — the same thing the printer would produce.
+ipcMain.handle('export-pdf', async (event, { suggestedName, silent }) => {
+  if (!mainWindow) return { success: false, error: 'No window' };
+  try {
+    const name = suggestedName || 'document.pdf';
+    let filePath;
+
+    if (silent) {
+      // The WhatsApp flow saves straight to Downloads and then reveals the
+      // file — interrupting that with a save dialog would defeat the point.
+      // A numeric suffix avoids silently overwriting an earlier export.
+      const dir = app.getPath('downloads');
+      const ext = path.extname(name);
+      const stem = path.basename(name, ext);
+      filePath = path.join(dir, name);
+      for (let i = 2; fs.existsSync(filePath); i++) {
+        filePath = path.join(dir, `${stem} (${i})${ext}`);
+      }
+    } else {
+      // The explicit "Download PDF" button lets the user choose where.
+      const res = await dialog.showSaveDialog(mainWindow, {
+        title: 'Save PDF',
+        defaultPath: path.join(app.getPath('downloads'), name),
+        filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      });
+      if (res.canceled || !res.filePath) return { success: false, canceled: true };
+      filePath = res.filePath;
+    }
+
+    const data = await mainWindow.webContents.printToPDF({
+      printBackground: true,
+      pageSize: 'A4',
+      margins: { marginType: 'default' },
+    });
+    fs.writeFileSync(filePath, data);
+    return { success: true, filePath };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Reveal a saved file in Explorer/Finder so it can be dragged into WhatsApp.
+// Restricted to paths we just wrote: the renderer may only pass back a path
+// that came out of export-pdf above.
+ipcMain.handle('show-item-in-folder', async (event, filePath) => {
+  try {
+    if (typeof filePath !== 'string' || !fs.existsSync(filePath)) {
+      return { success: false, error: 'File not found' };
+    }
+    shell.showItemInFolder(filePath);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Open a link in the user's browser / WhatsApp Desktop. http(s) and the
+// whatsapp: scheme only — never a local path or an arbitrary protocol.
+ipcMain.handle('open-external', async (event, url) => {
+  try {
+    const parsed = new URL(String(url));
+    if (!['http:', 'https:', 'whatsapp:'].includes(parsed.protocol)) {
+      return { success: false, error: `Blocked protocol: ${parsed.protocol}` };
+    }
+    await shell.openExternal(parsed.toString());
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 ipcMain.handle('check-folder-access', async (event, folderPath) => {
   try {
     fs.accessSync(folderPath, fs.constants.W_OK);
@@ -159,7 +234,7 @@ ipcMain.handle('db-get-all', async (event, tableName) => {
   try {
     return { success: true, data: sqliteDB.getAll(tableName) };
   } catch (error) {
-    return { success: false, error: error.message };
+    return { success: false, error: error.message, code: error.code };
   }
 });
 
@@ -168,7 +243,7 @@ ipcMain.handle('db-get', async (event, tableName, id) => {
   try {
     return { success: true, data: sqliteDB.get(tableName, id) };
   } catch (error) {
-    return { success: false, error: error.message };
+    return { success: false, error: error.message, code: error.code };
   }
 });
 

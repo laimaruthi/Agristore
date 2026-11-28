@@ -3,8 +3,10 @@
 
 import React, { useState, useMemo } from 'react';
 import { Badge } from '../components/UIComponents';
+import { can, canViewPage } from '../utils/permissions';
 import { ExpiringBatchesPanel } from '../components/BatchComponents';
 import { 
+  gstSummary,
   fmtCurrency, 
   fmtDate, 
   today, 
@@ -15,6 +17,7 @@ import {
 } from '../utils/helpers';
 
 export function Dashboard({
+  user,
   items,
   customers,
   invoices,
@@ -181,6 +184,27 @@ export function Dashboard({
   }, [purchases, rf, cf, ct, todayStr, thisMonth]);
   
   const filteredPurTotal = filteredPurchases.reduce((s, p) => s + num(p.total), 0);
+  // GST-wise sales over the same period the Financial Summary covers. Shares
+  // gstSummary() with the Reports page so the two can't disagree.
+  // Revenue, profit, margin, purchase cost, GST liability and customer
+  // ranking are the owner's view of the business. Staff get the operational
+  // panels (stock, expiry, activity) plus overdue balances, which they need
+  // to chase payment at the counter.
+  const showFinancials = can(user, "view_financials");
+
+  // Literal class names so Tailwind's JIT actually emits them.
+  const KPI_COLS = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5", 6: "grid-cols-6" };
+  const kpiTiles = [
+    { l: "Total Items", v: items.length, i: "📦", g: "from-blue-400 to-blue-600", page: "items", filter: null },
+    { l: "Customers", v: customers.length, i: "👥", g: "from-purple-400 to-purple-600", page: "customers", filter: null },
+    { l: "Invoices", v: invoices.length, i: "🧾", g: "from-amber-400 to-orange-500", page: "invoices", filter: null },
+    { l: "Purchases", v: (purchases || []).length, i: "🛒", g: "from-cyan-400 to-teal-600", page: "purchases", filter: null },
+    { l: "Low Stock", v: lowStock.length, i: "⚠️", g: "from-red-400 to-red-600", page: "items", filter: "lowStock" },
+    { l: "Overdue >30d", v: overdueInvoices.length, i: "💰", g: "from-violet-400 to-purple-600", page: "invoices", filter: null },
+  ].filter((t) => canViewPage(user, t.page));
+
+  const gstRows = useMemo(() => gstSummary(fi), [fi]);
+
   // Profit = taxable sales − cost of goods SOLD (not stock purchased), so it
   // doesn't swing with stock-up / sell-down months. COGS uses the cost frozen
   // on each invoice line, falling back to the item's current purchase price.
@@ -244,15 +268,12 @@ export function Dashboard({
       )}
 
       {/* ── Stats Cards ── */}
-      <div className="grid grid-cols-6 gap-4">
-        {[
-          { l: "Total Items", v: items.length, i: "📦", g: "from-blue-400 to-blue-600", page: "items", filter: null },
-          { l: "Customers", v: customers.length, i: "👥", g: "from-purple-400 to-purple-600", page: "customers", filter: null },
-          { l: "Invoices", v: invoices.length, i: "🧾", g: "from-amber-400 to-orange-500", page: "invoices", filter: null },
-          { l: "Purchases", v: (purchases || []).length, i: "🛒", g: "from-cyan-400 to-teal-600", page: "purchases", filter: null },
-          { l: "Low Stock", v: lowStock.length, i: "⚠️", g: "from-red-400 to-red-600", page: "items", filter: "lowStock" },
-          { l: "Overdue >30d", v: overdueInvoices.length, i: "💰", g: "from-violet-400 to-purple-600", page: "invoices", filter: null },
-        ].map((s) => (
+      {/* Each tile is a shortcut to a page, so the tiles are filtered by the
+          same permission table that decides whether the page opens at all —
+          no tile that leads nowhere. Column count follows the tile count so
+          a filtered row doesn't leave a gap. */}
+      <div className={`grid gap-4 ${KPI_COLS[Math.min(kpiTiles.length, 6)] || "grid-cols-6"}`}>
+        {kpiTiles.map((s) => (
           <button 
             key={s.l} 
             className="card p-4 cursor-pointer hover:scale-105 hover:shadow-lg transition-all duration-200 flex flex-col items-center text-center"
@@ -271,6 +292,7 @@ export function Dashboard({
       </div>
 
       {/* ── Revenue Report ── */}
+      {showFinancials && (
       <div className="card p-5">
         <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
           <div>
@@ -319,8 +341,10 @@ export function Dashboard({
           )}
         </div>
       </div>
+      )}
       
       {/* ✅ Profit Margin & Financial Summary - Uses same date filter as Revenue Report */}
+      {showFinancials && (
       <div className="card p-5">
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -354,8 +378,66 @@ export function Dashboard({
         </div>
         </div>
       </div>
+      )}
       
+      {/* GST-wise sales for the selected period. Same aggregation the Reports
+          page uses, so the two can't drift. */}
+      {showFinancials && (
+      <div className="card p-5">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="font-bold text-emerald-200">🧾 GST-wise Sales</h2>
+            <p className="text-xs text-emerald-500/50 mt-0.5">
+              Tax collected by rate slab · {rf === "today" ? `Today · ${todayStr}` : rf === "month" ? `Month · ${thisMonth}` : rf === "custom" && cf && ct ? `${cf} → ${ct}` : "All Time"}
+            </p>
+          </div>
+          <div className="text-right">
+            <div className="text-2xl font-bold text-emerald-100">{fmtCurrency(gstRows.totals.tax)}</div>
+            <div className="text-xs text-emerald-500/50">Total GST collected</div>
+          </div>
+        </div>
+        {gstRows.rows.length === 0 ? (
+          <div className="text-center text-emerald-500/50 text-sm py-6">🧾<br />No sales in this period</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs text-emerald-500/50 uppercase border-b border-emerald-700/30">
+                  <th className="text-left py-2">Rate</th>
+                  <th className="text-right">Taxable</th>
+                  <th className="text-right">CGST</th>
+                  <th className="text-right">SGST</th>
+                  <th className="text-right">Total Tax</th>
+                </tr>
+              </thead>
+              <tbody>
+                {gstRows.rows.map((r) => (
+                  <tr key={r.rate} className="border-b border-emerald-700/20">
+                    <td className="py-2"><Badge color={r.rate === 0 ? "gray" : "blue"}>{r.rate}%</Badge></td>
+                    <td className="text-right text-emerald-300">{fmtCurrency(r.taxable)}</td>
+                    <td className="text-right text-emerald-500/50">{fmtCurrency(r.cgst)}</td>
+                    <td className="text-right text-emerald-500/50">{fmtCurrency(r.sgst)}</td>
+                    <td className="text-right font-semibold text-emerald-200">{fmtCurrency(r.tax)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="font-bold border-t-2 border-emerald-700/40">
+                  <td className="py-2">Total</td>
+                  <td className="text-right">{fmtCurrency(gstRows.totals.taxable)}</td>
+                  <td className="text-right">{fmtCurrency(gstRows.totals.cgst)}</td>
+                  <td className="text-right">{fmtCurrency(gstRows.totals.sgst)}</td>
+                  <td className="text-right">{fmtCurrency(gstRows.totals.tax)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </div>
+      )}
+
       {/* ✅ Inventory Value Summary */}
+      {showFinancials && (
       <div className="card p-5">
         <div className="section-header -mx-5 -mt-5 mb-4" style={{ background: "linear-gradient(135deg,rgba(59,130,246,.08),rgba(37,99,235,.05))" }}>
           <h2 className="font-bold text-emerald-200">📦 Inventory Value Summary</h2>
@@ -375,8 +457,10 @@ export function Dashboard({
           </div>
         </div>
       </div>
+      )}
       
       {/* ✅ Payment Collection Trend (Last 7 Days) */}
+      {showFinancials && (
       <div className="card p-5">
         <div className="section-header -mx-5 -mt-5 mb-4" style={{ background: "linear-gradient(135deg,rgba(34,197,94,.08),rgba(22,163,74,.05))" }}>
           <h2 className="font-bold text-emerald-200">📈 Payment Collection Trend <span className="text-xs font-normal text-emerald-500/50">(Last 7 Days)</span></h2>
@@ -407,8 +491,10 @@ export function Dashboard({
           <span className="text-emerald-500/50">Daily average: <strong className="text-emerald-400">{fmtCurrency(paymentTrend.reduce((s, d) => s + d.amount, 0) / 7)}</strong></span>
         </div>
       </div>
+      )}
       
       {/* ✅ Payment Methods & Top Customers */}
+      {showFinancials && (
       <div className="grid grid-cols-2 gap-5">
         {/* Payment Methods Breakdown */}
         <div className="card p-5">
@@ -510,8 +596,10 @@ export function Dashboard({
           )}
         </div>
       </div>
+      )}
       
       {/* ✅ All Selling Items */}
+      {showFinancials && (
       <div className="card p-5">
         <div className="section-header -mx-5 -mt-5 mb-4" style={{ background: "linear-gradient(135deg,rgba(59,130,246,.08),rgba(37,99,235,.05))" }}>
           <div className="flex items-center justify-between">
@@ -559,6 +647,7 @@ export function Dashboard({
           </div>
         )}
       </div>
+      )}
       
       {/* ── Bottom Panels ── */}
       <div className="grid grid-cols-2 gap-5">

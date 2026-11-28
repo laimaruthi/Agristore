@@ -108,7 +108,7 @@ const { licenseKey, payload } = generateLicenseToken(machineId, storeName, valid
 
 console.log(`
 ╔══════════════════════════════════════════════════════════════════════════════╗
-║                    🔐 GENERATING LICENSE KEY                                   ║
+║                    🔐 GENERATING LICENSE KEY                                  ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 `);
 console.log(`  Store Name:    ${payload.storeName}`);

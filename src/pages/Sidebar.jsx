@@ -3,38 +3,30 @@
  * Manager: Full access to all features
  * Staff: Limited access (Dashboard, Customers, Items, Invoices)
  */
-import { Badge } from "../components/UIComponents";
 import { Icon } from "../components/Icon";
+import { can, PAGE_PERMISSION } from "../utils/permissions";
 
-// Check if user is manager (full access)
-const isManager = (user) => {
-  return user?.role === "manager" || user?.role === "admin";
-};
 
-export default function Sidebar({ page, setPage, user, onLogout, storeInfo, mobileOpen, setMobileOpen }) {
+export default function Sidebar({ page, setPage, user, storeInfo, mobileOpen, setMobileOpen }) {
   const features = storeInfo?.features || {};
   const allLinks = [
-    { id: "dashboard", label: "Dashboard", icon: "dashboard", staffAccess: true },
-    { id: "customers", label: "Customers", icon: "users", staffAccess: true },
-    { id: "items", label: "Items", icon: "package", staffAccess: true },
-    { id: "invoices", label: "Invoices", icon: "invoice", staffAccess: true },
-    { id: "purchases", label: "Purchase History", icon: "cart", staffAccess: false },
-    { id: "otherExpenses", label: "Other Expenses", icon: "wallet", staffAccess: false },
-    { id: "reports", label: "Reports", icon: "reports", staffAccess: false, flag: "reports_advanced" },
-    { id: "users", label: "Users", icon: "user", staffAccess: false },
-    { id: "settings", label: "Store Settings", icon: "settings", staffAccess: false },
+    { id: "dashboard", label: "Dashboard", icon: "dashboard" },
+    { id: "customers", label: "Customers", icon: "users" },
+    { id: "items", label: "Items", icon: "package" },
+    { id: "invoices", label: "Invoices", icon: "invoice" },
+    { id: "purchases", label: "Purchase History", icon: "cart" },
+    { id: "otherExpenses", label: "Other Expenses", icon: "wallet" },
+    { id: "reports", label: "Reports", icon: "reports", flag: "reports_advanced" },
+    // Users ("Staff & Roles") and Store Settings now live in the header
+    // account menu — see components/AccountMenu.jsx. The sidebar is for the
+    // day-to-day pages; those two are rare, manager-only administration.
   ].filter((l) => l.flag ? features[l.flag] !== false : true);
 
-  // Filter links based on user role
-  const links = isManager(user)
-    ? allLinks
-    : allLinks.filter(link => link.staffAccess);
+  // Filtered by the same permission table renderPage() enforces, so the nav
+  // can't drift out of step with what is actually reachable.
+  const links = allLinks.filter((l) => can(user, PAGE_PERMISSION[l.id]));
 
   const navClick = (id) => { setPage(id); if (setMobileOpen) setMobileOpen(false); };
-
-  // Get role display
-  const userRole = isManager(user) ? "Manager" : "Staff";
-  const roleBadgeColor = isManager(user) ? "purple" : "green";
 
   return (
     <>
@@ -60,29 +52,9 @@ export default function Sidebar({ page, setPage, user, onLogout, storeInfo, mobi
           );
         })}
       </nav>
-      <div className="p-4 border-t t-border">
-        <div className="flex items-center gap-2 mb-2">
-          <div
-            className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold ${isManager(user) ? "" : "t-btn-grad"}`}
-            style={isManager(user) ? { background: "linear-gradient(135deg,#7c3aed,#5b21b6)" } : undefined}
-            aria-hidden="true"
-          >
-            {user?.name?.[0] || user?.email?.[0]?.toUpperCase() || "U"}
-          </div>
-          <div className="text-xs font-medium t-primary truncate">{user?.name || user?.email || "User"}</div>
-        </div>
-        <div className="flex items-center justify-between">
-          <Badge color={roleBadgeColor}>{userRole}</Badge>
-          <button
-            onClick={onLogout}
-            className="inline-flex items-center gap-1 text-xs t-muted hover:text-red-500 font-medium"
-            aria-label="Logout"
-          >
-            <Icon name="logout" size={14} />
-            Logout
-          </button>
-        </div>
-      </div>
+      {/* The identity block that used to live here (avatar, name, role badge,
+          Logout) moved to the header account menu, so it isn't rendered in two
+          places. This frees the sidebar to be navigation only. */}
     </aside>
     </>
   );
