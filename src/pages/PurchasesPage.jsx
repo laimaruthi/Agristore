@@ -7,11 +7,26 @@ import {
   CompanyCombobox, PurchaseItemCombobox, RecordPaymentModal
 } from "../components/UIComponents";
 import { CategoryField, ManageCategoriesModal, InclusivePriceField } from "../components/FormComponents";
-import { fmtCurrency, fmtDate, fmtDateTime, today, nowTimestamp, newId, exportCSV, round2, lineBaseR, lineCgst, lineSgst, lineTotalR, documentTotals, gstRate, splitInclusive, exclusiveFromInclusive } from "../utils/helpers";
+import { fmtCurrency, fmtDate, fmtDateTime, today, nowTimestamp, newId, exportCSV, round2, amountInWords, lineBaseR, lineCgst, lineSgst, lineTotalR, documentTotals, documentFigures, gstRate, splitInclusive, exclusiveFromInclusive } from "../utils/helpers";
 import { createBatch } from "../services/batchTracking";
 import { buildPurchaseMessage, shareViaWhatsApp, exportPdf, pdfFileName } from "../utils/share";
 import riceIcon from "../assets/sheaf-of-rice.png";
 import DocWatermark from "../components/DocWatermark";
+import { Icon } from "../components/Icon";
+
+// Printed-document palette. Mirrors DOC in InvoicesPage so an invoice and a
+// purchase bill from the same store look like one set of paperwork. Not the
+// app theme: a supplier's copy shouldn't change colour with a UI preference.
+const PDOC = {
+  ink: "#0f172a", muted: "#64748b", line: "#cbd5e1",
+  brand: "#047857", brandDeep: "#065f46",
+  tintA: "#ecfdf5", tintB: "#f8fafc", accentInk: "#065f46",
+};
+const PSTATUS = {
+  paid:    { bg: "#dcfce7", fg: "#166534", label: "PAID" },
+  partial: { bg: "#fef3c7", fg: "#92400e", label: "PARTIALLY PAID" },
+  pending: { bg: "#fee2e2", fg: "#991b1b", label: "UNPAID" },
+};
 
 // Blank item template
 const BLANK_ITEM = () => ({ name: "", category: "", price: "", discount: "0", stock: "", minStock: "", cgst: "0", sgst: "0" });
@@ -133,7 +148,7 @@ export default function PurchasesPage({
   const removeLine = (idx) => setPurItems((p) => p.filter((_, i) => i !== idx));
   // Rounded per line so the preview, the stored purchase and the printed
   // document all agree to the paise.
-  const { subtotal, totalTax, total: grandTotal } = documentTotals(purItems);
+  const { subtotal, totalTax, payable: grandTotal, roundOff } = documentTotals(purItems);
 
   const savePurchase = () => {
     if (!compId || purItems.length === 0) return;
@@ -141,12 +156,12 @@ export default function PurchasesPage({
     // subtotal + totalTax = total exactly.
     const sub = subtotal;
     const tax = totalTax;
-    const gt = grandTotal;
+    const gt = grandTotal;   // rounded payable — see documentTotals
     const paidRaw = Math.min(Number(paidAmountInput) || 0, gt);
     const paid = round2(paidRaw);
     const status = paid + 0.005 >= gt ? "paid" : paid > 0 ? "partial" : "pending";
     const initPayments = paid > 0 ? [{ date: nowTimestamp(), amount: paid, note: "Initial payment", recordedBy: user.name }] : [];
-    const pur = { id: newPurId(purchases), companyId: Number(compId), date: today(), status, paidAmount: paid, payments: initPayments, items: purItems, subtotal: sub, totalTax: tax, total: gt, createdBy: user.name };
+    const pur = { id: newPurId(purchases), companyId: Number(compId), date: today(), status, paidAmount: paid, payments: initPayments, items: purItems, subtotal: sub, totalTax: tax, roundOff, total: gt, createdBy: user.name };
     setPurchases((p) => [...p, pur]);
     const compName = companies.find((c) => String(c.id) === String(compId))?.name;
     // Create a batch for each purchase line so FIFO/expiry tracking stays in sync
@@ -205,6 +220,12 @@ export default function PurchasesPage({
     }));
     showToast(`Payment ₹${safeAmt.toLocaleString("en-IN")} recorded`, "success");
   };
+
+  // Purchases had no format choice at all. A GST layout matters here for a
+  // different reason than on an invoice: this is the document that evidences
+  // input tax credit, so the per-line CGST/SGST split and the supplier's
+  // GSTIN need to be on the face of it.
+  const [purchaseFormat, setPurchaseFormat] = useState("simple"); // "simple" | "gst"
 
   const printPurchase = () => window.print();
 
@@ -311,8 +332,8 @@ export default function PurchasesPage({
             <div className="flex flex-wrap gap-2 mb-2">
               <PurchaseItemCombobox items={purchaseItems || []} value={addItemId} onChange={(v) => { setAddItemId(v); setLineError(""); const it = (purchaseItems || []).find((i) => String(i.id) === String(v)); if (it) { setAddPurPrice(String(it.price)); setAddPurName(it.name); } else { setAddPurPrice(""); setAddPurName(""); } }} />
               <input type="text" value={addPurName} onChange={(e) => { setAddPurName(e.target.value); setLineError(""); }} className="flex-1 min-w-[140px] border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/20" placeholder="Purchase Item Name" />
-              <div className="w-28">
-                <input type="number" min={0} step="0.01" value={addPurPrice} onChange={(e) => { setAddPurPrice(e.target.value); setLineError(""); }} className="w-full border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/20" placeholder="Purchase ₹" />
+              <div className="w-28 flex flex-col">
+                <input type="number" min={0} step="0.01" value={addPurPrice} onChange={(e) => { setAddPurPrice(e.target.value); setLineError(""); }} className="w-full flex-1 min-h-0 border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/20" placeholder="Purchase ₹" />
                 {(() => {
                   const it = (purchaseItems || []).find((i) => String(i.id) === String(addItemId));
                   if (!it || gstRate(it.cgst, it.sgst) <= 0) return null;
@@ -377,6 +398,9 @@ export default function PurchasesPage({
               <div className="px-5 py-4 rounded-xl border border-emerald-700/30 space-y-1 text-sm min-w-52" style={{ background: "linear-gradient(135deg,rgba(16,185,129,.08),rgba(99,102,241,.06))" }}>
                 <div className="flex justify-between text-emerald-400/70"><span>Subtotal</span><span>{fmtCurrency(subtotal)}</span></div>
                 <div className="flex justify-between text-emerald-400/70"><span>Tax (CGST+SGST)</span><span>{fmtCurrency(totalTax)}</span></div>
+                {roundOff !== 0 && (
+                  <div className="flex justify-between text-emerald-500/60"><span>Round Off</span><span>{roundOff > 0 ? "+" : "−"}{fmtCurrency(Math.abs(roundOff))}</span></div>
+                )}
                 <div className="flex justify-between font-bold text-base border-t border-emerald-700/30 pt-2 page-title"><span>Grand Total</span><span>{fmtCurrency(grandTotal)}</span></div>
               </div>
             </div>
@@ -411,7 +435,7 @@ export default function PurchasesPage({
     const liveInv = purchases.find((inv) => inv.id === selected.id) || selected;
     const sel = liveInv;
     const comp = sel.companyId != null ? companies.find((c) => String(c.id) === String(sel.companyId)) : null;
-    const { subtotal: dSubtotal, totalTax: dTax, total: dTotal } = documentTotals(sel.items);
+    const { subtotal: dSubtotal, cgst: dCgst, sgst: dSgst, totalTax: dTax, payable: dTotal, roundOff: dRoundOff } = documentFigures(sel);
     return (
       <div className="space-y-5">
         <div className="flex items-center justify-between no-print">
@@ -420,14 +444,25 @@ export default function PurchasesPage({
             <h1 className="text-xl font-bold text-emerald-100">Purchase {sel.id}</h1>
             <Badge color={sel.status === "paid" ? "green" : sel.status === "partial" ? "yellow" : "red"}>{sel.status}</Badge>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 items-center">
+            <div className="flex rounded-lg border border-emerald-700/30 overflow-hidden no-print">
+              <button onClick={() => setPurchaseFormat("simple")}
+                className={`px-3 py-1.5 text-xs font-semibold ${purchaseFormat === "simple" ? "bg-emerald-600 text-white" : "bg-emerald-900/30 text-emerald-400"}`}>
+                Simple
+              </button>
+              <button onClick={() => setPurchaseFormat("gst")}
+                className={`px-3 py-1.5 text-xs font-semibold ${purchaseFormat === "gst" ? "bg-emerald-600 text-white" : "bg-emerald-900/30 text-emerald-400"}`}>
+                GST Purchase Bill
+              </button>
+            </div>
             {canEdit && <Btn variant="outline" size="sm" onClick={() => openEditInv(sel)}>✏️ Edit</Btn>}
             {canEdit && <button onClick={() => setDeleteConfirm(sel)} className="px-3 py-1.5 text-xs font-semibold rounded-xl text-red-400 border border-red-800/30 hover:bg-red-900/30 transition-colors">🗑 Delete</button>}
             <Btn variant="outline" size="sm" onClick={printPurchase}>🖨 Print</Btn>
             <Btn variant="outline" size="sm" disabled={sharing} onClick={() => downloadPurchasePdf(sel)}>⬇ Download PDF</Btn>
-            <Btn size="sm" disabled={sharing} onClick={() => sharePurchaseWhatsApp(sel)}>💬 WhatsApp</Btn>
+            <Btn size="sm" disabled={sharing} onClick={() => sharePurchaseWhatsApp(sel)}><Icon name="whatsapp" size={15} /> WhatsApp</Btn>
           </div>
         </div>
+        {purchaseFormat === "simple" && (
         <div id="purchase-print" className="card p-8 max-w-3xl relative">
           <DocWatermark src={riceIcon} />
           <div className="doc-band flex items-start justify-between mb-6 pb-6 border-b border-emerald-800/30">
@@ -496,6 +531,9 @@ export default function PurchasesPage({
             <div className="w-64 p-4 rounded-xl border border-emerald-700/30 space-y-2 text-sm" style={{ background: "linear-gradient(135deg,rgba(16,185,129,.07),rgba(99,102,241,.05))" }}>
               <div className="flex justify-between text-emerald-400/70"><span>Subtotal</span><span>{fmtCurrency(dSubtotal)}</span></div>
               <div className="flex justify-between text-emerald-400/70"><span>Tax (CGST+SGST)</span><span>{fmtCurrency(dTax)}</span></div>
+              {dRoundOff !== 0 && (
+                <div className="flex justify-between text-emerald-500/60"><span>Round Off</span><span>{dRoundOff > 0 ? "+" : "−"}{fmtCurrency(Math.abs(dRoundOff))}</span></div>
+              )}
               <div className="flex justify-between font-bold text-base border-t border-emerald-700/30 pt-2 page-title"><span>Total</span><span>{fmtCurrency(dTotal)}</span></div>
             </div>
           </div>
@@ -529,6 +567,136 @@ export default function PurchasesPage({
           )}
           <div className="mt-8 pt-4 border-t border-emerald-800/30 text-xs text-emerald-500/50">Created by {sel.createdBy} · {sel.date}</div>
         </div>
+        )}
+
+        {/* ── GST PURCHASE BILL ──────────────────────────────────────────────
+            The input-tax-credit record. Same printed palette as the GST tax
+            invoice (DOC_* below) so a store's paperwork looks like one set,
+            but headed PURCHASE BILL and addressed from the supplier. */}
+        {purchaseFormat === "gst" && (
+          <div id="purchase-print" className="relative bg-white max-w-4xl mx-auto shadow-lg" style={{ fontFamily: "Inter, Arial, sans-serif", color: PDOC.ink }}>
+            <DocWatermark src={riceIcon} />
+            <div className="doc-band px-6 py-5 flex items-start justify-between" style={{ background: `linear-gradient(135deg, ${PDOC.brand}, ${PDOC.brandDeep})`, color: "#fff" }}>
+              <div className="min-w-0">
+                <div className="text-xl font-bold leading-tight truncate">{storeInfo.name || "Agri Store"}</div>
+                {storeInfo.address && <div className="text-xs opacity-80 mt-0.5">{storeInfo.address}</div>}
+                <div className="text-xs opacity-80">{[storeInfo.phone, storeInfo.gstNo && `GSTIN: ${storeInfo.gstNo}`].filter(Boolean).join("  ·  ")}</div>
+              </div>
+              <div className="text-right flex-shrink-0 ml-6">
+                <div className="text-lg font-bold tracking-wide">PURCHASE BILL</div>
+                <div className="text-[10px] opacity-75">(Input Tax Credit record)</div>
+                <div className="mt-2 text-2xl font-bold tabular">{fmtCurrency(dTotal)}</div>
+                {(() => {
+                  const st = PSTATUS[sel.status] || PSTATUS.pending;
+                  return <span className="doc-status inline-block mt-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wide"
+                    style={{ background: st.bg, color: st.fg }}>{st.label}</span>;
+                })()}
+              </div>
+            </div>
+
+            <div className="p-6">
+              <div className="grid grid-cols-2 gap-4 mb-4 text-xs">
+                <div className="p-3 rounded-lg" style={{ background: PDOC.tintA, border: `1px solid ${PDOC.line}` }}>
+                  <p className="doc-accent font-bold text-sm mb-1">SUPPLIER</p>
+                  <p className="font-bold">{comp?.name || "—"}</p>
+                  {comp?.address && <p>{comp.address}</p>}
+                  {comp?.phone && <p>Phone: {comp.phone}</p>}
+                  {comp?.gstin && <p><strong>GSTIN:</strong> {comp.gstin}</p>}
+                </div>
+                <div className="p-3 rounded-lg" style={{ background: PDOC.tintB, border: `1px solid ${PDOC.line}` }}>
+                  <p className="doc-accent font-bold text-sm mb-1">BILL TO</p>
+                  <p className="font-bold">{storeInfo.name || "Agri Store"}</p>
+                  {storeInfo.address && <p>{storeInfo.address}</p>}
+                  {storeInfo.gstNo && <p><strong>GSTIN:</strong> {storeInfo.gstNo}</p>}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 mb-4 text-xs rounded-lg overflow-hidden" style={{ border: `1px solid ${PDOC.line}` }}>
+                {[["Purchase No.", sel.id], ["Date", fmtDate(sel.date)], ["Payment Status", sel.status]].map(([k, v], i) => (
+                  <div key={k} className="p-2" style={{ borderRight: i < 2 ? `1px solid ${PDOC.line}` : "none", background: i % 2 ? "#fff" : PDOC.tintB }}>
+                    <p className="doc-muted">{k}</p>
+                    <p className="font-bold">{v}</p>
+                  </div>
+                ))}
+              </div>
+
+              <table className="w-full text-xs mb-4 border-collapse rounded-lg overflow-hidden" style={{ border: `1px solid ${PDOC.line}` }}>
+                <thead>
+                  <tr style={{ background: PDOC.brand, color: "#fff" }}>
+                    {["S.No", "Description", "Qty", "Rate", "Disc%", "Taxable", "CGST%", "CGST", "SGST%", "SGST", "Total"].map((h, i, arr) => (
+                      <th key={h} className={`p-2 font-semibold ${["Rate","Taxable","CGST","SGST","Total"].includes(h) ? "text-right" : h === "Description" ? "text-left" : "text-center"}`}
+                        style={{ borderRight: i < arr.length - 1 ? "1px solid rgba(255,255,255,.22)" : "none" }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {sel.items.map((l, i) => {
+                    const cell = { borderTop: `1px solid ${PDOC.line}` };
+                    return (
+                      <tr key={i} style={{ background: i % 2 ? PDOC.tintB : "#fff" }}>
+                        <td className="p-2 text-center" style={cell}>{i + 1}</td>
+                        <td className="p-2 font-medium" style={cell}>{l.name}</td>
+                        <td className="p-2 text-center" style={cell}>{l.qty}</td>
+                        <td className="p-2 text-right tabular" style={cell}>₹{Number(l.price || 0).toFixed(2)}</td>
+                        <td className="doc-muted p-2 text-center" style={cell}>{l.discount}%</td>
+                        <td className="p-2 text-right tabular" style={cell}>₹{lineBaseR(l).toFixed(2)}</td>
+                        <td className="doc-muted p-2 text-center" style={cell}>{l.cgst}%</td>
+                        <td className="p-2 text-right tabular" style={cell}>₹{lineCgst(l).toFixed(2)}</td>
+                        <td className="doc-muted p-2 text-center" style={cell}>{l.sgst}%</td>
+                        <td className="p-2 text-right tabular" style={cell}>₹{lineSgst(l).toFixed(2)}</td>
+                        <td className="p-2 text-right font-bold tabular" style={cell}>₹{lineTotalR(l).toFixed(2)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr style={{ background: PDOC.tintA, color: PDOC.accentInk }}>
+                    <td colSpan="5" className="p-2 text-right font-bold" style={{ borderTop: `2px solid ${PDOC.brand}` }}>Total</td>
+                    <td className="p-2 text-right font-bold tabular" style={{ borderTop: `2px solid ${PDOC.brand}` }}>₹{dSubtotal.toFixed(2)}</td>
+                    <td className="p-2" style={{ borderTop: `2px solid ${PDOC.brand}` }}></td>
+                    <td className="p-2 text-right font-bold tabular" style={{ borderTop: `2px solid ${PDOC.brand}` }}>₹{dCgst.toFixed(2)}</td>
+                    <td className="p-2" style={{ borderTop: `2px solid ${PDOC.brand}` }}></td>
+                    <td className="p-2 text-right font-bold tabular" style={{ borderTop: `2px solid ${PDOC.brand}` }}>₹{dSgst.toFixed(2)}</td>
+                    <td className="p-2 text-right font-bold tabular" style={{ borderTop: `2px solid ${PDOC.brand}` }}>₹{dTotal.toFixed(2)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+
+              {dRoundOff !== 0 && (
+                <div className="flex justify-end mb-3">
+                  <div className="flex gap-8 text-xs px-3 py-2 rounded-lg" style={{ background: PDOC.tintB, border: `1px solid ${PDOC.line}` }}>
+                    <span className="doc-muted">Round Off</span>
+                    <span className="font-semibold tabular">{dRoundOff > 0 ? "+" : "−"}₹{Math.abs(dRoundOff).toFixed(2)}</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="p-3 mb-4 rounded-lg" style={{ background: PDOC.tintA, borderLeft: `4px solid ${PDOC.brand}` }}>
+                <p className="text-xs"><strong className="doc-accent">Amount in Words:</strong> {amountInWords(dTotal)}</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 text-xs">
+                <div className="p-3 rounded-lg" style={{ background: PDOC.tintB, border: `1px solid ${PDOC.line}` }}>
+                  <p className="doc-accent font-bold mb-1">PAYMENT</p>
+                  <p>Total: ₹{dTotal.toFixed(2)}</p>
+                  <p>Paid: ₹{Number(sel.paidAmount || 0).toFixed(2)}</p>
+                  <p className="font-bold">Balance: ₹{(dTotal - Number(sel.paidAmount || 0)).toFixed(2)}</p>
+                </div>
+                <div className="p-3 rounded-lg" style={{ background: PDOC.tintB, border: `1px solid ${PDOC.line}` }}>
+                  <p className="doc-accent font-bold mb-1">INPUT TAX CREDIT</p>
+                  <p>CGST: ₹{dCgst.toFixed(2)}</p>
+                  <p>SGST: ₹{dSgst.toFixed(2)}</p>
+                  <p className="font-bold">Total ITC: ₹{dTax.toFixed(2)}</p>
+                </div>
+              </div>
+
+              <div className="mt-6 pt-3 text-xs doc-muted" style={{ borderTop: `1px solid ${PDOC.line}` }}>
+                Recorded by {sel.createdBy} · {sel.date}
+              </div>
+            </div>
+          </div>
+        )}
+
         {payModal && <RecordPaymentModal invoice={payModal} onRecord={recordPayment} onClose={() => setPayModal(null)} />}
         {deleteConfirm && (
           <Modal title="🗑 Delete Purchase" onClose={() => setDeleteConfirm(null)}>
@@ -700,7 +868,7 @@ export default function PurchasesPage({
                     <div className="flex gap-1.5 flex-wrap">
                       <Btn size="sm" variant="secondary" onClick={() => setPurchaseState((s) => ({ ...s, view: "detail", selected: inv }))}>View</Btn>
                       <Btn size="sm" variant="outline" disabled={sharing} title="Download PDF" aria-label={`Download PDF for purchase ${inv.id}`} onClick={() => rowDocAction(inv, "pdf")}>⬇</Btn>
-                      <Btn size="sm" variant="outline" disabled={sharing} title="Share on WhatsApp" aria-label={`Share purchase ${inv.id} on WhatsApp`} onClick={() => rowDocAction(inv, "whatsapp")}>💬</Btn>
+                      <Btn size="sm" variant="outline" disabled={sharing} title="Share on WhatsApp" aria-label={`Share purchase ${inv.id} on WhatsApp`} onClick={() => rowDocAction(inv, "whatsapp")}><Icon name="whatsapp" size={14} /></Btn>
                       {balance > 0 && <Btn size="sm" variant="outline" onClick={() => setPayModal(inv)}>💵 Pay</Btn>}
                       {canEdit && <Btn size="sm" variant="outline" onClick={() => openEditInv(inv)}>✏️ Edit</Btn>}
                       {canEdit && <button onClick={() => setDeleteConfirm(inv)} className="px-2.5 py-1.5 text-xs font-semibold rounded-xl text-red-400 border border-red-800/30 hover:bg-red-900/30 transition-colors">🗑</button>}

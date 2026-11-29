@@ -44,7 +44,35 @@ export const documentTotals = (items = []) => {
   const cgst = round2(list.reduce((s, l) => s + lineCgst(l), 0));
   const sgst = round2(list.reduce((s, l) => s + lineSgst(l), 0));
   const totalTax = round2(cgst + sgst);
-  return { subtotal, cgst, sgst, totalTax, total: round2(subtotal + totalTax) };
+  const total = round2(subtotal + totalTax);
+  // Round-off: the PAYABLE amount goes to the nearest rupee, the way Indian
+  // tax invoices settle. Nearest, never down — a total ending .01-.49 rounds
+  // down and .50-.99 rounds up, so it nets to roughly zero over many bills
+  // rather than quietly costing the shop half a rupee each time.
+  //
+  // `total` is deliberately left alone: CGST and SGST are what gets filed in
+  // GSTR-1 and must never be altered, so the adjustment comes out of the
+  // payable line only. That is why subtotal + totalTax can differ from
+  // `payable` by up to ₹0.49 — that difference IS the Round Off line.
+  const payable = Math.round(total);
+  const roundOff = round2(payable - total);
+  return { subtotal, cgst, sgst, totalTax, total, payable, roundOff };
+};
+
+/**
+ * Figures to display for a SAVED document.
+ *
+ * Records written before round-off existed have no `roundOff` field; their
+ * stored total is authoritative and must not be silently restated, so they
+ * render exactly as they were settled. Newer records carry what was stored.
+ */
+export const documentFigures = (doc) => {
+  const computed = documentTotals(doc?.items);
+  const storedTotal = num(doc?.total);
+  if (doc?.roundOff === undefined || doc?.roundOff === null) {
+    return { ...computed, payable: storedTotal || computed.total, roundOff: 0, legacy: true };
+  }
+  return { ...computed, payable: storedTotal, roundOff: num(doc.roundOff), legacy: false };
 };
 
 // ── Tax-inclusive entry (MRP → base + CGST + SGST) ────────────────────────────

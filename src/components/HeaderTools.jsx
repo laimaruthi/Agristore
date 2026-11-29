@@ -180,8 +180,23 @@ export function GlobalSearch({ customers, items, invoices, setPage, setSearchPre
         placeholder="Search customers, items, invoices…"
         aria-label="Search customers, items and invoices"
         aria-expanded={open && q.trim().length >= 2}
-        className="w-full border t-border rounded-xl px-3 py-2 text-sm"
+        className="w-full border t-border rounded-xl pl-3 pr-8 py-2 text-sm"
       />
+      {/* Our own clear button. The native one is hidden in index.css because
+          Chromium paints it blue regardless of theme. */}
+      {q && (
+        <button
+          type="button"
+          onClick={() => { setQ(""); triggerRef.current?.focus(); }}
+          aria-label="Clear search"
+          title="Clear search"
+          className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center rounded t-muted hover:opacity-100 opacity-60 transition-all"
+        >
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
+            <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 11 12l-6 5.59L6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41z" />
+          </svg>
+        </button>
+      )}
       {open && q.trim().length >= 2 && (
         <div ref={panelRef} role="listbox" aria-label="Search results" onKeyDown={menuArrowKeys(panelRef)} className={`${PANEL} left-0 w-full max-h-80 overflow-y-auto`}>
           {results.length === 0 ? (

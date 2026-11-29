@@ -19,7 +19,7 @@ import {
   newId, newInvId, exportCSV, isOverdue, daysSinceInvoice,
   amountInWords, stateCodeToName,
   num, round2, lineCost,
-  lineBaseR, lineCgst, lineSgst, lineTotalR, documentTotals,
+  lineBaseR, lineCgst, lineSgst, lineTotalR, documentTotals, documentFigures,
   exclusiveFromInclusive, inclusiveFromExclusive, splitInclusive, gstRate
 } from "../utils/helpers";
 import { consumeStockFIFO } from "../services/batchTracking";
@@ -83,6 +83,10 @@ export default function InvoicesPage({
   const canEditInvoice = can(user, "edit_invoices");
   // Deleting an invoice destroys financial history — managers only.
   const canDelete = can(user, "delete_invoices");
+  // A roll-up across every invoice is business information, same class as the
+  // Dashboard revenue panels. Staff still see each invoice's own total and
+  // balance — they need those to take a payment at the counter.
+  const showTotals = can(user, "view_financials");
   
   const debouncedSearch = useDebouncedValue(invSearch, 300);
 
@@ -200,7 +204,7 @@ export default function InvoicesPage({
 
   // Summed from the rounded line figures so the preview, the stored invoice
   // and the printed document all agree to the paise.
-  const { subtotal, totalTax, total: grandTotal } = documentTotals(invItems);
+  const { subtotal, totalTax, total: preRound, payable: grandTotal, roundOff } = documentTotals(invItems);
 
   const saveInvoice = () => {
     if (!custId || invItems.length === 0) return;
@@ -209,6 +213,9 @@ export default function InvoicesPage({
     // check avoids the floating-point "partial when paid in full" bug.
     const sub = subtotal;
     const tax = totalTax;
+    // The stored total is the ROUNDED payable: balances, payments and reports
+    // all read inv.total, so rounding only on screen would put the paise
+    // straight back into the balance.
     const gt = grandTotal;
     const paidRaw = Math.min(Number(paidAmountInput) || 0, gt);
     const paid = round2(paidRaw);
@@ -219,7 +226,7 @@ export default function InvoicesPage({
     // Drop the compose-only price-entry fields so a stored invoice line keeps
     // exactly the shape it has always had.
     const storedItems = invItems.map(({ priceDraft, priceIncl, ...line }) => line);
-    const inv = { id: newInvId(invoices), customerId: Number(custId), date: nowTimestamp(), status, paidAmount: paid, payments: initPayments, items: storedItems, subtotal: sub, totalTax: tax, total: gt, cogs, createdBy: user.name };
+    const inv = { id: newInvId(invoices), customerId: Number(custId), date: nowTimestamp(), status, paidAmount: paid, payments: initPayments, items: storedItems, subtotal: sub, totalTax: tax, roundOff, total: gt, cogs, createdBy: user.name };
     setInvoices((p) => [...p, inv]);
     // item.stock is the authoritative on-hand quantity (shown everywhere).
     setItems((prev) => prev.map((item) => { const l = invItems.find((l) => String(l.itemId) === String(item.id)); if (!l) return item; const ns = Math.max(0, item.stock - l.qty); addActivity(`Stock reduced: ${item.name} → ${ns}`, "stock"); return { ...item, stock: ns }; }));
@@ -796,6 +803,9 @@ export default function InvoicesPage({
               <div className="px-5 py-4 rounded-xl border border-emerald-700/30 space-y-1 text-sm min-w-52" style={{ background: "linear-gradient(135deg,rgba(16,185,129,.08),rgba(99,102,241,.06))" }}>
                 <div className="flex justify-between text-emerald-400/70"><span>Subtotal</span><span>{fmtCurrency(subtotal)}</span></div>
                 <div className="flex justify-between text-emerald-400/70"><span>Tax (CGST+SGST)</span><span>{fmtCurrency(totalTax)}</span></div>
+                {roundOff !== 0 && (
+                  <div className="flex justify-between text-emerald-500/60"><span>Round Off</span><span>{roundOff > 0 ? "+" : "−"}{fmtCurrency(Math.abs(roundOff))}</span></div>
+                )}
                 <div className="flex justify-between font-bold text-base border-t border-emerald-700/30 pt-2 page-title"><span>Grand Total</span><span>{fmtCurrency(grandTotal)}</span></div>
               </div>
             </div>
@@ -813,10 +823,12 @@ export default function InvoicesPage({
     const cust = sel.customerId != null ? customers.find((c) => String(c.id) === String(sel.customerId)) : null;
     // Same rounded-line sums the invoice was saved with, so the printed CGST /
     // SGST columns add up to these totals exactly.
+    // documentFigures, not documentTotals: an invoice saved before round-off
+    // existed keeps the total it was settled at rather than being restated.
     const {
       subtotal: dSubtotal, cgst: dCgstTotal, sgst: dSgstTotal,
-      totalTax: dTax, total: dTotal,
-    } = documentTotals(sel.items);
+      totalTax: dTax, payable: dTotal, roundOff: dRoundOff,
+    } = documentFigures(sel);
     const stateName = stateCodeToName[storeInfo.stateCode] || "Tamil Nadu";
     
     return (
@@ -847,7 +859,7 @@ export default function InvoicesPage({
             {canDelete && <button onClick={() => setDeleteConfirm(sel)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl text-red-400 border border-red-800/30 hover:bg-red-900/30 transition-colors"><Icon name="trash" size={14} /> Delete</button>}
             <Btn variant="outline" size="sm" onClick={printInvoice}>🖨 Print</Btn>
             <Btn variant="outline" size="sm" disabled={sharing} onClick={() => downloadInvoicePdf(sel)}>⬇ Download PDF</Btn>
-            <Btn size="sm" disabled={sharing} onClick={() => shareInvoiceWhatsApp(sel)}>💬 WhatsApp</Btn>
+            <Btn size="sm" disabled={sharing} onClick={() => shareInvoiceWhatsApp(sel)}><Icon name="whatsapp" size={15} /> WhatsApp</Btn>
           </div>
         </div>
 
@@ -981,6 +993,17 @@ export default function InvoicesPage({
               </tfoot>
             </table>
             
+            {/* Round Off sits between the table and the words, so the amount
+                read aloud is the amount actually payable. */}
+            {dRoundOff !== 0 && (
+              <div className="flex justify-end mb-3">
+                <div className="flex gap-8 text-xs px-3 py-2 rounded-lg" style={{ background: DOC.tintB, border: `1px solid ${DOC.line}` }}>
+                  <span className="doc-muted">Round Off</span>
+                  <span className="font-semibold tabular">{dRoundOff > 0 ? "+" : "−"}₹{Math.abs(dRoundOff).toFixed(2)}</span>
+                </div>
+              </div>
+            )}
+
             {/* Amount in Words */}
             <div className="p-3 mb-4 rounded-lg" style={{ background: DOC.tintA, borderLeft: `4px solid ${DOC.brand}` }}>
               <p className="text-xs"><strong className="doc-accent">Amount in Words:</strong> {amountInWords(dTotal)}</p>
@@ -1179,6 +1202,9 @@ export default function InvoicesPage({
             <div className="w-64 p-4 rounded-xl border border-emerald-700/30 space-y-2 text-sm" style={{ background: "linear-gradient(135deg,rgba(16,185,129,.07),rgba(99,102,241,.05))" }}>
               <div className="flex justify-between text-emerald-400/70"><span>Subtotal</span><span>{fmtCurrency(dSubtotal)}</span></div>
               <div className="flex justify-between text-emerald-400/70"><span>Tax (CGST+SGST)</span><span>{fmtCurrency(dTax)}</span></div>
+              {dRoundOff !== 0 && (
+                <div className="flex justify-between text-emerald-500/60"><span>Round Off</span><span>{dRoundOff > 0 ? "+" : "−"}{fmtCurrency(Math.abs(dRoundOff))}</span></div>
+              )}
               <div className="flex justify-between font-bold text-base border-t border-emerald-700/30 pt-2 page-title"><span>Total</span><span>{fmtCurrency(dTotal)}</span></div>
             </div>
           </div>
@@ -1381,11 +1407,13 @@ export default function InvoicesPage({
             {filteredInvoices.length} invoice{filteredInvoices.length !== 1 ? "s" : ""}
             {(debouncedSearch || dateFilter !== "all") && ` (filtered from ${invoices.length})`}
           </h3>
+          {showTotals && (
           <div className="flex items-center gap-4 text-xs">
             <span className="text-emerald-500/60">Total: <strong className="text-emerald-300">{fmtCurrency(invoiceTotals.totalAmount)}</strong></span>
             <span className="text-emerald-500/60">Paid: <strong className="text-emerald-400">{fmtCurrency(invoiceTotals.totalPaid)}</strong></span>
             <span className="text-emerald-500/60">Balance: <strong className={invoiceTotals.totalBalance > 0 ? "text-red-400" : "text-emerald-400"}>{fmtCurrency(invoiceTotals.totalBalance)}</strong></span>
           </div>
+          )}
         </div>
         
         {filteredInvoices.length > 10 && (
@@ -1438,7 +1466,7 @@ export default function InvoicesPage({
                     <div className="flex gap-1.5 flex-wrap">
                       <Btn size="sm" variant="secondary" onClick={() => setInvoiceState((s) => ({ ...s, view: "detail", selected: inv }))}>View</Btn>
                       <Btn size="sm" variant="outline" disabled={sharing} title="Download PDF" aria-label={`Download PDF for invoice ${inv.id}`} onClick={() => rowDocAction(inv, "pdf")}>⬇</Btn>
-                      <Btn size="sm" variant="outline" disabled={sharing} title="Share on WhatsApp" aria-label={`Share invoice ${inv.id} on WhatsApp`} onClick={() => rowDocAction(inv, "whatsapp")}>💬</Btn>
+                      <Btn size="sm" variant="outline" disabled={sharing} title="Share on WhatsApp" aria-label={`Share invoice ${inv.id} on WhatsApp`} onClick={() => rowDocAction(inv, "whatsapp")}><Icon name="whatsapp" size={14} /></Btn>
                       {balance > 0 && <Btn size="sm" variant="outline" onClick={() => setPayModal(inv)}>💵 Pay</Btn>}
                       {inv.items.length > 0 && inv.items.some((l) => !l.delivered) && (
                         <Btn size="sm" variant="outline" onClick={() => setDeliveryModal(inv)}>🚚 Deliver</Btn>
@@ -1468,7 +1496,7 @@ export default function InvoicesPage({
               </td></tr>
             )}
           </tbody>
-          {filteredInvoices.length > 0 && (
+          {filteredInvoices.length > 0 && showTotals && (
             <tfoot className="sticky bottom-0 bg-emerald-950/95 backdrop-blur border-t-2 border-emerald-700/40 z-10">
               <tr className="text-xs font-bold">
                 <td colSpan={3} className="px-4 py-2.5 text-emerald-300 uppercase tracking-wide">

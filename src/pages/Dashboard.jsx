@@ -4,6 +4,8 @@
 import React, { useState, useMemo } from 'react';
 import { Badge } from '../components/UIComponents';
 import { can, canViewPage } from '../utils/permissions';
+import GstPeriodFilter from '../components/GstPeriodFilter';
+import { useGstPeriod } from '../hooks/useGstPeriod';
 import { ExpiringBatchesPanel } from '../components/BatchComponents';
 import { 
   gstSummary,
@@ -203,7 +205,11 @@ export function Dashboard({
     { l: "Overdue >30d", v: overdueInvoices.length, i: "💰", g: "from-violet-400 to-purple-600", page: "invoices", filter: null },
   ].filter((t) => canViewPage(user, t.page));
 
-  const gstRows = useMemo(() => gstSummary(fi), [fi]);
+  // GST-wise sales has its own period, independent of the Revenue Report
+  // filter above — checking a month's GST shouldn't move the revenue and
+  // profit panels with it. Same hook the Reports page uses.
+  const gstPeriod = useGstPeriod("month");
+  const gstRows = useMemo(() => gstSummary(gstPeriod.filter(invoices)), [gstPeriod, invoices]);
 
   // Profit = taxable sales − cost of goods SOLD (not stock purchased), so it
   // doesn't swing with stock-up / sell-down months. COGS uses the cost frozen
@@ -388,7 +394,7 @@ export function Dashboard({
           <div>
             <h2 className="font-bold text-emerald-200">🧾 GST-wise Sales</h2>
             <p className="text-xs text-emerald-500/50 mt-0.5">
-              Tax collected by rate slab · {rf === "today" ? `Today · ${todayStr}` : rf === "month" ? `Month · ${thisMonth}` : rf === "custom" && cf && ct ? `${cf} → ${ct}` : "All Time"}
+              Tax collected by rate slab · {gstPeriod.label}
             </p>
           </div>
           <div className="text-right">
@@ -396,8 +402,13 @@ export function Dashboard({
             <div className="text-xs text-emerald-500/50">Total GST collected</div>
           </div>
         </div>
+        <div className="mb-4">
+          <GstPeriodFilter period={gstPeriod} idPrefix="dash-gst" />
+        </div>
         {gstRows.rows.length === 0 ? (
-          <div className="text-center text-emerald-500/50 text-sm py-6">🧾<br />No sales in this period</div>
+          <div className="text-center text-emerald-500/50 text-sm py-6">🧾<br />
+            {gstPeriod.incomplete ? "Choose a start and end date" : `No sales in ${gstPeriod.label}`}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

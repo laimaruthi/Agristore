@@ -1834,7 +1834,7 @@ const buildCSS = (t, bgImage) => {
 
   /* Secondary text and headings inside cards. */
   .text-emerald-400\\/70, .text-emerald-400\\/80, .text-emerald-300\\/70,
-  .text-emerald-400, .text-emerald-500 { color: ${t.textSecondary} !important; }
+  .text-emerald-400, .text-emerald-500, .text-emerald-600 { color: ${t.textSecondary} !important; }
 
   /* Body/primary text: emerald-100/200/300 are near-white and vanish on the
      four light themes. */
@@ -1908,6 +1908,34 @@ const buildCSS = (t, bgImage) => {
     -webkit-text-fill-color: ${DOC_MUTED} !important;
   }
   #invoice-print:not(.card) .doc-accent {
+    color: ${DOC_ACCENT} !important;
+    -webkit-text-fill-color: ${DOC_ACCENT} !important;
+  }
+
+  #purchase-print:not(.card),
+  #purchase-print:not(.card) *:not(.doc-status) {
+    color: ${DOC_INK} !important;
+    -webkit-text-fill-color: ${DOC_INK} !important;
+  }
+  #purchase-print:not(.card) .doc-band,
+  #purchase-print:not(.card) .doc-band *:not(.doc-status),
+  #purchase-print:not(.card) thead th:not(.doc-status) {
+    color: #fff !important;
+    -webkit-text-fill-color: #fff !important;
+  }
+  /* -webkit-text-fill-color INHERITS and beats the color property when
+     painting, so the band's white fill leaked onto the status pill even
+     though the selectors above exclude it. The pill hands painting back to
+     its own colour here. (No backticks in these comments — the whole block
+     is a template literal.) */
+  #purchase-print:not(.card) .doc-status {
+    -webkit-text-fill-color: currentColor !important;
+  }
+  #purchase-print:not(.card) .doc-muted {
+    color: ${DOC_MUTED} !important;
+    -webkit-text-fill-color: ${DOC_MUTED} !important;
+  }
+  #purchase-print:not(.card) .doc-accent {
     color: ${DOC_ACCENT} !important;
     -webkit-text-fill-color: ${DOC_ACCENT} !important;
   }
