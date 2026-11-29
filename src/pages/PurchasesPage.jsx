@@ -1,14 +1,17 @@
 /**
  * Purchases Page - Purchase orders, company management
  */
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { 
   Modal, Input, Btn, Badge, useToast,
   CompanyCombobox, PurchaseItemCombobox, RecordPaymentModal
 } from "../components/UIComponents";
-import { CategoryField, ManageCategoriesModal } from "../components/FormComponents";
-import { fmtCurrency, fmtDate, fmtDateTime, today, nowTimestamp, newId, exportCSV, num, round2, lineBase, lineTax, lineTotal } from "../utils/helpers";
+import { CategoryField, ManageCategoriesModal, InclusivePriceField } from "../components/FormComponents";
+import { fmtCurrency, fmtDate, fmtDateTime, today, nowTimestamp, newId, exportCSV, round2, lineBaseR, lineCgst, lineSgst, lineTotalR, documentTotals, gstRate, splitInclusive, exclusiveFromInclusive } from "../utils/helpers";
 import { createBatch } from "../services/batchTracking";
+import { buildPurchaseMessage, shareViaWhatsApp, exportPdf, pdfFileName } from "../utils/share";
+import riceIcon from "../assets/sheaf-of-rice.png";
+import DocWatermark from "../components/DocWatermark";
 
 // Blank item template
 const BLANK_ITEM = () => ({ name: "", category: "", price: "", discount: "0", stock: "", minStock: "", cgst: "0", sgst: "0" });
@@ -26,6 +29,7 @@ export default function PurchasesPage({
   purchases, setPurchases, companies, setCompanies, 
   purchaseItems, setPurchaseItems, user, addActivity, storeInfo, 
   purchaseState, setPurchaseState, purchaseCategories, setPurchaseCategories,
+  categoryGst, setCategoryGst,
   debitNotes, setShowDebitNoteModal
 }) {
   const { view, compId, purItems, selected } = purchaseState;
@@ -38,6 +42,9 @@ export default function PurchasesPage({
   const [addItemId, setAddItemId] = useState("");
   const [addQty, setAddQty] = useState(1);
   const [addPurPrice, setAddPurPrice] = useState("");
+  // Supplier bills are usually quoted all-in; when ticked, addPurPrice is read
+  // as GST-inclusive and back-solved into the tax-exclusive line price.
+  const [addPurPriceIncl, setAddPurPriceIncl] = useState(false);
   const [addPurName, setAddPurName] = useState("");
   const [addBatchNumber, setAddBatchNumber] = useState("");
   const [addExpiryDate, setAddExpiryDate] = useState("");
@@ -101,7 +108,13 @@ export default function PurchasesPage({
     if (!item) return;
     const qty = Number(addQty);
     if (qty <= 0) { setLineError("Quantity must be at least 1."); return; }
-    const purPrice = addPurPrice !== "" ? Number(addPurPrice) : item.price;
+    const typedPrice = addPurPrice !== "" ? Number(addPurPrice) : item.price;
+    // Lines always store the tax-exclusive price — lineBase()/lineTax() add the
+    // GST back on, so an all-in figure has to be unwound here or it would be
+    // taxed a second time.
+    const purPrice = addPurPriceIncl
+      ? round2(exclusiveFromInclusive(typedPrice, item.cgst, item.sgst))
+      : typedPrice;
     if (purPrice < 0) { setLineError("Price cannot be negative."); return; }
     const purName = addPurName.trim() || item.name;
     setLineError("");
@@ -114,22 +127,21 @@ export default function PurchasesPage({
       }
       return [...p, { itemId: item.id, name: purName, qty, price: purPrice, discount: item.discount, cgst: item.cgst ?? 0, sgst: item.sgst ?? 0, batchNumber: addBatchNumber.trim(), expiryDate: addExpiryDate }];
     });
-    setAddItemId(""); setAddQty(1); setAddPurPrice(""); setAddPurName(""); setAddBatchNumber(""); setAddExpiryDate("");
+    setAddItemId(""); setAddQty(1); setAddPurPrice(""); setAddPurPriceIncl(false); setAddPurName(""); setAddBatchNumber(""); setAddExpiryDate("");
   };
 
   const removeLine = (idx) => setPurItems((p) => p.filter((_, i) => i !== idx));
-  // lineBase/lineTax/lineTotal now come from helpers (single source of truth).
-  const subtotal = purItems.reduce((s, l) => s + lineBase(l), 0);
-  const totalTax = purItems.reduce((s, l) => s + lineTax(l), 0);
-  const grandTotal = subtotal + totalTax;
+  // Rounded per line so the preview, the stored purchase and the printed
+  // document all agree to the paise.
+  const { subtotal, totalTax, total: grandTotal } = documentTotals(purItems);
 
   const savePurchase = () => {
     if (!compId || purItems.length === 0) return;
     // FP-safe rounding + tolerance. Derive total from rounded base + tax so
     // subtotal + totalTax = total exactly.
-    const sub = round2(subtotal);
-    const tax = round2(totalTax);
-    const gt = round2(sub + tax);
+    const sub = subtotal;
+    const tax = totalTax;
+    const gt = grandTotal;
     const paidRaw = Math.min(Number(paidAmountInput) || 0, gt);
     const paid = round2(paidRaw);
     const status = paid + 0.005 >= gt ? "paid" : paid > 0 ? "partial" : "pending";
@@ -196,6 +208,73 @@ export default function PurchasesPage({
 
   const printPurchase = () => window.print();
 
+  // ── Export / share ──────────────────────────────────────────────────────────
+  // The purchase share is addressed to the supplier and framed around what is
+  // still owed to them, which is what a store actually sends.
+  const [sharing, setSharing] = useState(false);
+
+  const downloadPurchasePdf = async (pur) => {
+    if (sharing) return;
+    setSharing(true);
+    try {
+      const res = await exportPdf(pdfFileName("Purchase", pur.id));
+      if (res?.viaPrintDialog) showToast("Choose 'Save as PDF' in the print dialog", "info");
+      else if (res?.success) showToast(`Saved ${res.filePath.split(/[\\/]/).pop()}`, "success");
+      else if (!res?.canceled) showToast(res?.error || "Could not save the PDF", "error");
+    } finally { setSharing(false); }
+  };
+
+  // Row-level share / download, same constraint as invoices: the PDF is a
+  // render of the window through the print stylesheet, so the document has to
+  // be on screen first.
+  const [pendingDocAction, setPendingDocAction] = useState(null);
+  // Held in a ref, not cleaned up by the effect that sets it: clearing
+  // pendingDocAction re-runs that effect, and an effect-scoped cleanup would
+  // cancel the timer it had only just scheduled.
+  const docActionTimer = useRef(null);
+  useEffect(() => () => clearTimeout(docActionTimer.current), []);
+
+  const rowDocAction = (pur, kind) => {
+    setPendingDocAction({ id: pur.id, kind });
+    setPurchaseState((st) => ({ ...st, view: "detail", selected: pur }));
+  };
+
+  const sharePurchaseWhatsApp = async (pur) => {
+    if (sharing) return;
+    const comp = companies.find((c) => String(c.id) === String(pur.companyId));
+    if (!comp?.phone) showToast("No supplier phone on file — pick the contact in WhatsApp", "warning");
+    setSharing(true);
+    try {
+      const pdf = await shareViaWhatsApp({
+        phone: comp?.phone,
+        message: buildPurchaseMessage(pur, { storeName: storeInfo?.name, company: comp }),
+        suggestedName: pdfFileName("Purchase", pur.id),
+      });
+      showToast(
+        pdf?.success
+          ? "PDF saved and WhatsApp opened — drag the file into the chat"
+          : "WhatsApp opened with the purchase summary",
+        "success"
+      );
+    } finally { setSharing(false); }
+  };
+
+  useEffect(() => {
+    if (!pendingDocAction || view !== "detail" || String(selected?.id) !== String(pendingDocAction.id)) return;
+    const { kind } = pendingDocAction;
+    setPendingDocAction(null);
+    // useEffect already runs after the DOM is committed, so the document node
+    // exists by now. A timeout (not requestAnimationFrame) because Electron
+    // throttles rAF in an unfocused or occluded window — the callback simply
+    // never fires and the export silently does nothing.
+    clearTimeout(docActionTimer.current);
+    docActionTimer.current = setTimeout(() => {
+      if (kind === "pdf") downloadPurchasePdf(selected);
+      else sharePurchaseWhatsApp(selected);
+    }, 60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDocAction, view, selected]);
+
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const deletePurchase = (inv) => {
     setPurchases((prev) => prev.filter((i) => i.id !== inv.id));
@@ -232,7 +311,28 @@ export default function PurchasesPage({
             <div className="flex flex-wrap gap-2 mb-2">
               <PurchaseItemCombobox items={purchaseItems || []} value={addItemId} onChange={(v) => { setAddItemId(v); setLineError(""); const it = (purchaseItems || []).find((i) => String(i.id) === String(v)); if (it) { setAddPurPrice(String(it.price)); setAddPurName(it.name); } else { setAddPurPrice(""); setAddPurName(""); } }} />
               <input type="text" value={addPurName} onChange={(e) => { setAddPurName(e.target.value); setLineError(""); }} className="flex-1 min-w-[140px] border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/20" placeholder="Purchase Item Name" />
-              <input type="number" min={0} step="0.01" value={addPurPrice} onChange={(e) => { setAddPurPrice(e.target.value); setLineError(""); }} className="w-28 border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/20" placeholder="Purchase ₹" />
+              <div className="w-28">
+                <input type="number" min={0} step="0.01" value={addPurPrice} onChange={(e) => { setAddPurPrice(e.target.value); setLineError(""); }} className="w-full border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/20" placeholder="Purchase ₹" />
+                {(() => {
+                  const it = (purchaseItems || []).find((i) => String(i.id) === String(addItemId));
+                  if (!it || gstRate(it.cgst, it.sgst) <= 0) return null;
+                  const split = splitInclusive(addPurPrice, it.cgst, it.sgst);
+                  return (
+                    <>
+                      <label className="flex items-center gap-1 mt-1 cursor-pointer select-none">
+                        <input type="checkbox" checked={addPurPriceIncl} onChange={(e) => setAddPurPriceIncl(e.target.checked)} className="accent-emerald-500 w-3 h-3" />
+                        <span className="text-[10px] text-emerald-500/60">incl. GST</span>
+                      </label>
+                      {addPurPriceIncl && (
+                        <div className="text-[10px] text-emerald-500/60 mt-0.5 leading-tight">
+                          base {fmtCurrency(split.base)}<br />
+                          C {fmtCurrency(split.cgst)} · S {fmtCurrency(split.sgst)}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
               <input type="number" min={1} value={addQty} onChange={(e) => { setAddQty(e.target.value); setLineError(""); }} className="w-24 border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/20" placeholder="Qty" />
               <input type="text" value={addBatchNumber} onChange={(e) => setAddBatchNumber(e.target.value)} className="w-36 border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/20" placeholder="Batch # (optional)" />
               <input type="date" value={addExpiryDate} onChange={(e) => setAddExpiryDate(e.target.value)} className="w-40 border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/20" placeholder="Expiry" />
@@ -251,9 +351,9 @@ export default function PurchasesPage({
                         <td className="px-3 py-2.5">{l.qty}</td>
                         <td className="px-3 py-2.5">{fmtCurrency(l.price)}</td>
                         <td className="px-3 py-2.5">{l.discount}%</td>
-                        <td className="px-3 py-2.5">{fmtCurrency(lineBase(l))}</td>
+                        <td className="px-3 py-2.5">{fmtCurrency(lineBaseR(l))}</td>
                         <td className="px-3 py-2.5 text-xs text-emerald-500/50">C:{l.cgst}%+S:{l.sgst}%</td>
-                        <td className="px-3 py-2.5 font-bold text-emerald-400">{fmtCurrency(lineTotal(l))}</td>
+                        <td className="px-3 py-2.5 font-bold text-emerald-400">{fmtCurrency(lineTotalR(l))}</td>
                         <td className="px-3 py-2.5"><button onClick={() => removeLine(i)} className="text-red-400 hover:text-red-400">✕</button></td>
                       </tr>
                     ))}
@@ -290,8 +390,8 @@ export default function PurchasesPage({
               <div className="text-xs text-cyan-400 bg-cyan-900/20 px-3 py-2 rounded-xl border border-cyan-700/20 mb-1">This item will be saved to Purchase Items only. It will NOT appear in Sales/Invoice items.</div>
               <Input label="Item Name *" value={newItemForm.name} onChange={(e) => setNewItemForm((p) => ({ ...p, name: e.target.value }))} placeholder="Purchase item name" />
               <CategoryField value={newItemForm.category} onChange={(v) => setNewItemForm((p) => ({ ...p, category: v }))} categories={safePurchaseCategories} onAddCategory={onAddPurchaseCategory} categoryGst={categoryGst} setCategoryGst={setCategoryGst} label="Category" />
-              <div className="grid grid-cols-2 gap-3">
-                <Input label="Purchase Price (₹)" type="number" value={newItemForm.price} onChange={(e) => setNewItemForm((p) => ({ ...p, price: e.target.value }))} placeholder="0" />
+              <div className="grid grid-cols-2 gap-3 items-start">
+                <InclusivePriceField label="Purchase Price (₹)" value={newItemForm.price} onChange={(v) => setNewItemForm((p) => ({ ...p, price: v }))} cgst={newItemForm.cgst} sgst={newItemForm.sgst} />
                 <Input label="Discount %" type="number" value={newItemForm.discount} onChange={(e) => setNewItemForm((p) => ({ ...p, discount: e.target.value }))} placeholder="0" />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -311,9 +411,7 @@ export default function PurchasesPage({
     const liveInv = purchases.find((inv) => inv.id === selected.id) || selected;
     const sel = liveInv;
     const comp = sel.companyId != null ? companies.find((c) => String(c.id) === String(sel.companyId)) : null;
-    const dSubtotal = sel.items.reduce((s, l) => s + lineBase(l), 0);
-    const dTax = sel.items.reduce((s, l) => s + lineTax(l), 0);
-    const dTotal = dSubtotal + dTax;
+    const { subtotal: dSubtotal, totalTax: dTax, total: dTotal } = documentTotals(sel.items);
     return (
       <div className="space-y-5">
         <div className="flex items-center justify-between no-print">
@@ -326,20 +424,23 @@ export default function PurchasesPage({
             {canEdit && <Btn variant="outline" size="sm" onClick={() => openEditInv(sel)}>✏️ Edit</Btn>}
             {canEdit && <button onClick={() => setDeleteConfirm(sel)} className="px-3 py-1.5 text-xs font-semibold rounded-xl text-red-400 border border-red-800/30 hover:bg-red-900/30 transition-colors">🗑 Delete</button>}
             <Btn variant="outline" size="sm" onClick={printPurchase}>🖨 Print</Btn>
+            <Btn variant="outline" size="sm" disabled={sharing} onClick={() => downloadPurchasePdf(sel)}>⬇ Download PDF</Btn>
+            <Btn size="sm" disabled={sharing} onClick={() => sharePurchaseWhatsApp(sel)}>💬 WhatsApp</Btn>
           </div>
         </div>
-        <div id="purchase-print" className="card p-8 max-w-3xl">
-          <div className="flex items-start justify-between mb-6 pb-6 border-b border-emerald-800/30">
+        <div id="purchase-print" className="card p-8 max-w-3xl relative">
+          <DocWatermark src={riceIcon} />
+          <div className="doc-band flex items-start justify-between mb-6 pb-6 border-b border-emerald-800/30">
             <div>
               <div className="flex items-center gap-2 mb-2">
                 <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-md" style={{ background: "linear-gradient(135deg,#059669,#4f46e5)" }}>🌾</div>
-                <span className="font-bold text-xl text-emerald-100">{storeInfo.name}</span>
+                <span className="doc-accent font-bold text-xl text-emerald-100">{storeInfo.name || "Agri Store"}</span>
               </div>
               {storeInfo.address && <p className="text-sm text-emerald-500/50">📍 {storeInfo.address}</p>}
               {storeInfo.phone && <p className="text-sm text-emerald-500/50">📞 {storeInfo.phone}</p>}
             </div>
             <div className="text-right">
-              <p className="text-2xl font-bold text-emerald-100">PURCHASE</p>
+              <p className="doc-accent text-2xl font-bold text-emerald-100">PURCHASE</p>
               <p className="text-sm text-emerald-500/50 font-mono mt-1">#{sel.id}</p>
               <p className="text-sm text-emerald-500/50">Date: {sel.date}</p>
               <div className="mt-2"><Badge color={sel.status === "paid" ? "green" : sel.status === "partial" ? "yellow" : "red"}>{sel.status}</Badge></div>
@@ -358,8 +459,8 @@ export default function PurchasesPage({
             </thead>
             <tbody className="divide-y divide-emerald-800/30">
               {sel.items.map((l, i) => {
-                const base = lineBase(l);
-                const cgstAmt = base * (num(l.cgst) / 100); const sgstAmt = base * (num(l.sgst) / 100);
+                const base = lineBaseR(l);
+                const cgstAmt = lineCgst(l); const sgstAmt = lineSgst(l);
                 return (
                   <tr key={i}>
                     <td className="px-3 py-3">{l.name}</td><td className="px-3 py-3">{l.qty}</td>
@@ -505,8 +606,8 @@ export default function PurchasesPage({
               <div className="text-xs text-cyan-400 bg-cyan-900/20 px-3 py-2 rounded-xl border border-cyan-700/20 mb-1">This item will be saved to Purchase Items only. It will NOT appear in Sales/Invoice items.</div>
               <Input label="Item Name *" value={newItemForm.name} onChange={(e) => setNewItemForm((p) => ({ ...p, name: e.target.value }))} placeholder="Purchase item name" />
               <CategoryField value={newItemForm.category} onChange={(v) => setNewItemForm((p) => ({ ...p, category: v }))} categories={safePurchaseCategories} onAddCategory={onAddPurchaseCategory} categoryGst={categoryGst} setCategoryGst={setCategoryGst} label="Category" />
-              <div className="grid grid-cols-2 gap-3">
-                <Input label="Purchase Price (₹)" type="number" value={newItemForm.price} onChange={(e) => setNewItemForm((p) => ({ ...p, price: e.target.value }))} placeholder="0" />
+              <div className="grid grid-cols-2 gap-3 items-start">
+                <InclusivePriceField label="Purchase Price (₹)" value={newItemForm.price} onChange={(v) => setNewItemForm((p) => ({ ...p, price: v }))} cgst={newItemForm.cgst} sgst={newItemForm.sgst} />
                 <Input label="Discount %" type="number" value={newItemForm.discount} onChange={(e) => setNewItemForm((p) => ({ ...p, discount: e.target.value }))} placeholder="0" />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -522,8 +623,8 @@ export default function PurchasesPage({
             <div className="space-y-3">
               <Input label="Item Name *" value={editPurItemForm.name} onChange={(e) => setEditPurItemForm((p) => ({ ...p, name: e.target.value }))} />
               <CategoryField value={editPurItemForm.category} onChange={(v) => setEditPurItemForm((p) => ({ ...p, category: v }))} categories={safePurchaseCategories} onAddCategory={onAddPurchaseCategory} categoryGst={categoryGst} setCategoryGst={setCategoryGst} label="Category" />
-              <div className="grid grid-cols-2 gap-3">
-                <Input label="Purchase Price (₹)" type="number" value={editPurItemForm.price} onChange={(e) => setEditPurItemForm((p) => ({ ...p, price: e.target.value }))} />
+              <div className="grid grid-cols-2 gap-3 items-start">
+                <InclusivePriceField label="Purchase Price (₹)" value={editPurItemForm.price} onChange={(v) => setEditPurItemForm((p) => ({ ...p, price: v }))} cgst={editPurItemForm.cgst} sgst={editPurItemForm.sgst} />
                 <Input label="Discount %" type="number" value={editPurItemForm.discount} onChange={(e) => setEditPurItemForm((p) => ({ ...p, discount: e.target.value }))} />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -583,7 +684,11 @@ export default function PurchasesPage({
               const balance = inv.total - paid;
               const statusColor = inv.status === "paid" ? "green" : inv.status === "partial" ? "yellow" : "red";
               return (
-                <tr key={inv.id} className="transition-colors hover:bg-emerald-800/20">
+                <tr key={inv.id} role="button" tabIndex={0}
+                  onClick={() => setPurchaseState((st) => ({ ...st, view: "detail", selected: inv }))}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPurchaseState((st) => ({ ...st, view: "detail", selected: inv })); } }}
+                  aria-label={`Open purchase ${inv.id}`}
+                  className="transition-colors cursor-pointer hover:bg-emerald-800/20">
                   <td className="px-4 py-3"><span className="font-mono font-bold text-emerald-400">{inv.id}</span></td>
                   <td className="px-4 py-3 font-medium text-emerald-200">{c?.name || inv.companyName || "—"}</td>
                   <td className="px-4 py-3 text-emerald-400/70">{fmtDate(inv.date)}</td>
@@ -591,9 +696,11 @@ export default function PurchasesPage({
                   <td className="px-4 py-3 text-emerald-400 font-semibold">{fmtCurrency(paid)}</td>
                   <td className="px-4 py-3"><span className={`font-bold ${balance > 0 ? "text-red-400" : "text-emerald-600"}`}>{fmtCurrency(balance)}</span></td>
                   <td className="px-4 py-3"><Badge color={statusColor}>{inv.status}</Badge></td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                     <div className="flex gap-1.5 flex-wrap">
                       <Btn size="sm" variant="secondary" onClick={() => setPurchaseState((s) => ({ ...s, view: "detail", selected: inv }))}>View</Btn>
+                      <Btn size="sm" variant="outline" disabled={sharing} title="Download PDF" aria-label={`Download PDF for purchase ${inv.id}`} onClick={() => rowDocAction(inv, "pdf")}>⬇</Btn>
+                      <Btn size="sm" variant="outline" disabled={sharing} title="Share on WhatsApp" aria-label={`Share purchase ${inv.id} on WhatsApp`} onClick={() => rowDocAction(inv, "whatsapp")}>💬</Btn>
                       {balance > 0 && <Btn size="sm" variant="outline" onClick={() => setPayModal(inv)}>💵 Pay</Btn>}
                       {canEdit && <Btn size="sm" variant="outline" onClick={() => openEditInv(inv)}>✏️ Edit</Btn>}
                       {canEdit && <button onClick={() => setDeleteConfirm(inv)} className="px-2.5 py-1.5 text-xs font-semibold rounded-xl text-red-400 border border-red-800/30 hover:bg-red-900/30 transition-colors">🗑</button>}

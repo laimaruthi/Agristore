@@ -214,6 +214,19 @@ const TABLES = {
       updated_at INTEGER,
       deleted INTEGER DEFAULT 0
     )
+  `,
+  // Batch/lot records: batch number, expiry, supplier, FIFO remainder.
+  // Blob-stored because batchTracking.js owns the shape and carries ISO
+  // timestamps of its own. Lookups filter in JS over the whole table
+  // (getBatchesForItem), so there is nothing here worth indexing yet.
+  batches: `
+    CREATE TABLE IF NOT EXISTS batches (
+      id TEXT PRIMARY KEY,
+      data TEXT,
+      created_at INTEGER,
+      updated_at INTEGER,
+      deleted INTEGER DEFAULT 0
+    )
   `
 };
 
@@ -348,14 +361,18 @@ function createIndexes() {
 
 // Tables that store the entire record as a JSON blob in `data` column.
 // Used for arbitrary state objects/arrays without a typed schema.
-const BLOB_TABLES = new Set(['kv_store','other_expenses','purchase_items','purchase_categories','category_gst']);
+const BLOB_TABLES = new Set(['kv_store','other_expenses','purchase_items','purchase_categories','category_gst','batches']);
 
 // Allowlist guard for any function that interpolates a table name into SQL.
 // Prepared statements protect the *parameters*, not the identifier. Without this,
 // a compromised renderer could pass `; DROP TABLE invoices; --` as a table name.
 const ASSERT_TABLE = (tableName) => {
   if (!TABLES[tableName] && !BLOB_TABLES.has(tableName)) {
-    throw new Error(`Unknown table: ${tableName}`);
+    // Tagged so the renderer can treat this as the wiring bug it always is,
+    // rather than as "this table happens to be empty".
+    const err = new Error(`Unknown table: ${tableName}`);
+    err.code = 'UNKNOWN_TABLE';
+    throw err;
   }
 };
 
@@ -414,8 +431,11 @@ function getAll(tableName) {
     const rows = db.prepare(`SELECT * FROM ${tableName} WHERE deleted = 0 ORDER BY updated_at DESC`).all();
     return rows.map(unpackRow);
   } catch (error) {
+    // Rethrow like put()/deleteRecord() do. Swallowing this into [] made a
+    // missing table look exactly like an empty one, which is how the absent
+    // `batches` schema went unnoticed through every release.
     console.error(`Error in getAll(${tableName}):`, error);
-    return [];
+    throw error;
   }
 }
 
@@ -427,7 +447,7 @@ function get(tableName, id) {
     return row ? unpackRow(row) : null;
   } catch (error) {
     console.error(`Error in get(${tableName}, ${id}):`, error);
-    return null;
+    throw error;
   }
 }
 

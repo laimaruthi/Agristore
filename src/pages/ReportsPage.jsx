@@ -4,7 +4,7 @@
 import { useState, useMemo } from "react";
 import * as XLSX from "xlsx";
 import { Badge, Btn, useToast } from "../components/UIComponents";
-import { fmtCurrency, today, num, lineBase, invoiceCOGS } from "../utils/helpers";
+import { fmtCurrency, today, num, lineBase, invoiceCOGS, gstSummary, exportCSV } from "../utils/helpers";
 
 const getDatePart = (s) => (s ? String(s).split(" ")[0].split("T")[0] : "");
 
@@ -67,6 +67,25 @@ export default function ReportsPage({ invoices = [], purchases = [], customers =
   const netProfit = grossProfit - expTotal;
   const cashProfit = salesPaid - purPaid - expTotal;
   const margin = salesTaxable > 0 ? (netProfit / salesTaxable) * 100 : 0;
+
+  // GST-wise sales: one row per rate slab, the shape a GST return wants.
+  const gst = useMemo(() => gstSummary(filteredInv), [filteredInv]);
+
+  const exportGstCsv = () => {
+    if (gst.rows.length === 0) { showToast("No sales in this period", "warning"); return; }
+    const t = gst.totals;
+    exportCSV(
+      `gst-sales-${rangeLabel.replace(/[^\w-]+/g, "_")}.csv`,
+      ["GST Rate", "Line Items", "Taxable Value", "CGST", "SGST", "Total Tax", "Invoice Value"],
+      [
+        ...gst.rows.map((r) => [`${r.rate}%`, r.lines, r.taxable.toFixed(2), r.cgst.toFixed(2),
+          r.sgst.toFixed(2), r.tax.toFixed(2), r.total.toFixed(2)]),
+        ["TOTAL", gst.rows.reduce((a, r) => a + r.lines, 0), t.taxable.toFixed(2), t.cgst.toFixed(2),
+          t.sgst.toFixed(2), t.tax.toFixed(2), t.total.toFixed(2)],
+      ]
+    );
+    showToast("GST summary exported", "success");
+  };
 
   // Expense breakdown by category
   const expenseByCategory = useMemo(() => {
@@ -325,6 +344,62 @@ export default function ReportsPage({ invoices = [], purchases = [], customers =
           )}
         </Card>
       </div>
+
+      <Card title="GST-wise Sales">
+        <div className="flex items-center justify-between mb-3 -mt-1">
+          <p className="text-xs t-muted">
+            Sales grouped by GST rate for {rangeLabel} — the breakdown a GST return asks for.
+          </p>
+          <Btn size="sm" variant="outline" onClick={exportGstCsv}>⬇ Export CSV</Btn>
+        </div>
+        {gst.rows.length === 0 ? (
+          <div className="t-muted text-sm py-4">No sales in this period.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs text-emerald-300 uppercase border-b border-emerald-700/30">
+                <tr>
+                  <th className="text-left py-2">GST Rate</th>
+                  <th className="text-right">Taxable Value</th>
+                  <th className="text-right">CGST</th>
+                  <th className="text-right">SGST</th>
+                  <th className="text-right">Total Tax</th>
+                  <th className="text-right">Invoice Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {gst.rows.map((r) => (
+                  <tr key={r.rate} className="border-b border-emerald-700/20">
+                    <td className="py-2">
+                      <Badge color={r.rate === 0 ? "gray" : "blue"}>{r.rate}%</Badge>
+                      <span className="ml-2 text-[11px] t-muted">
+                        {r.rate > 0 ? `${r.rate / 2}% + ${r.rate / 2}%` : "exempt / nil-rated"}
+                      </span>
+                    </td>
+                    <td className="text-right text-emerald-300">{fmtCurrency(r.taxable)}</td>
+                    <td className="text-right t-muted">{fmtCurrency(r.cgst)}</td>
+                    <td className="text-right t-muted">{fmtCurrency(r.sgst)}</td>
+                    <td className="text-right text-emerald-300">{fmtCurrency(r.tax)}</td>
+                    <td className="text-right font-semibold text-emerald-200">{fmtCurrency(r.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              {/* Slab rows sum to these exactly — same rounded line figures the
+                  invoices themselves print. */}
+              <tfoot>
+                <tr className="font-bold border-t-2 border-emerald-700/40">
+                  <td className="py-2">Total</td>
+                  <td className="text-right">{fmtCurrency(gst.totals.taxable)}</td>
+                  <td className="text-right">{fmtCurrency(gst.totals.cgst)}</td>
+                  <td className="text-right">{fmtCurrency(gst.totals.sgst)}</td>
+                  <td className="text-right">{fmtCurrency(gst.totals.tax)}</td>
+                  <td className="text-right">{fmtCurrency(gst.totals.total)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </Card>
 
       <Card title="Top Items Sold">
         {byItem.length === 0 ? (

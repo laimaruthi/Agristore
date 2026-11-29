@@ -3,6 +3,7 @@
  */
 import { useState, useRef, useEffect, useMemo } from "react";
 import { Modal, Btn, Input, useToast } from "../components/UIComponents";
+import FontSizeControl from "../components/FontSizeControl";
 import { today, exportCSV } from "../utils/helpers";
 import { FirebaseSyncSettings } from "../components/FirebaseSyncComponents";
 import UpdateSettings from "../components/UpdateSettings";
@@ -395,13 +396,31 @@ function StoreSettingsPage({
             </div>
           </div>
 
+          {/* Text size. Sits with Theme because both are display preferences,
+              but note the different persistence: the theme is part of the
+              store record and syncs, text size is per-device. */}
+          <div className="card p-5">
+            <h2 className="font-bold t-primary mb-1">🔤 Text Size</h2>
+            <p className="text-xs t-muted mb-4">
+              Make everything larger or smaller. Saved for this computer only, so the
+              counter PC and the office laptop can each have their own.
+            </p>
+            <FontSizeControl />
+          </div>
+
           {/* ✅ Theme Selector */}
           <div className="card p-5">
             <h2 className="font-bold t-primary mb-1">🎨 Theme</h2>
-            <p className="text-xs t-muted mb-4">Choose a color theme. Font colors auto-adapt to each theme.</p>
+            <p className="text-xs t-muted mb-4">Choose a color theme. Text colours adapt to keep contrast readable.</p>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
               {Object.entries(THEMES).map(([key, th]) => (
-                <button key={key} onClick={() => { setForm((p) => ({ ...p, theme: key })); }}
+                <button key={key} onClick={() => {
+                  // Apply live. A theme is a display preference, not form data
+                  // that needs validating, and a tick that changes nothing on
+                  // screen reads as a bug (it did to us).
+                  setForm((p) => ({ ...p, theme: key }));
+                  setStoreInfo((prev) => ({ ...(prev || {}), theme: key }));
+                }}
                   className={`flex items-center gap-3 px-3 py-3 rounded-xl border transition-all ${form.theme === key ? "border-2 shadow-lg" : "border opacity-80 hover:opacity-100 hover:scale-[1.02]"}`}
                   style={{ 
                     background: th.cardBg, 
@@ -414,7 +433,7 @@ function StoreSettingsPage({
                 </button>
               ))}
             </div>
-            <p className="text-xs t-muted mt-4">Click <strong>Save Settings</strong> above to apply theme.</p>
+            <p className="text-xs t-muted mt-4">Themes apply immediately and are saved as you pick them.</p>
           </div>
 
           {/* ✅ Background Image */}

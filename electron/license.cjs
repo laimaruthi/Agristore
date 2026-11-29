@@ -92,45 +92,133 @@ function getLicensePath() {
   return licensePath;
 }
 
+// Machine ID file, kept beside license.json.
+let machineIdPath = null;
+
+function getMachineIdPath() {
+  if (!machineIdPath) {
+    const userDataPath = process.env.AGRISTORE_USERDATA || app.getPath('userData');
+    machineIdPath = path.join(userDataPath, 'machine-id.json');
+  }
+  return machineIdPath;
+}
+
+const formatId = (hex) => {
+  const h = hex.substring(0, 16).toUpperCase();
+  return `${h.slice(0, 4)}-${h.slice(4, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}`;
+};
+
 /**
- * Generate a unique machine ID based on hardware
+ * Hardware fingerprint, used ONLY to seed the ID the first time.
+ *
+ * The original version concatenated every MAC address in whatever order
+ * os.networkInterfaces() happened to return them. That set is not stable: a
+ * VPN connecting, Docker starting, Wi-Fi toggling or a reboot reordering the
+ * adapters all change it — and the ID with it, locking the customer out of a
+ * licence they already paid for. (Observed flipping three times in one
+ * session on one machine.)
+ *
+ * So: ignore virtual/tunnel adapters, de-duplicate, and sort. That makes the
+ * seed far more likely to reproduce the value a customer's existing licence
+ * was issued against.
  */
-function getMachineId() {
-  const networkInterfaces = os.networkInterfaces();
-  const cpus = os.cpus();
-  
-  // Collect hardware info
-  let hardwareInfo = '';
-  
-  // Add MAC addresses
-  for (const [name, interfaces] of Object.entries(networkInterfaces)) {
-    for (const iface of interfaces) {
-      if (iface.mac && iface.mac !== '00:00:00:00:00:00') {
-        hardwareInfo += iface.mac;
-      }
+function computeHardwareFingerprint() {
+  const VIRTUAL = /^(vmnet|vboxnet|docker|br-|veth|utun|tun|tap|ppp|awdl|llw|bridge|zt|wg|tailscale|Hyper-V|VirtualBox|VMware|Loopback|Teredo|isatap)/i;
+
+  const macs = [];
+  for (const [name, ifaces] of Object.entries(os.networkInterfaces() || {})) {
+    if (VIRTUAL.test(name)) continue;
+    for (const iface of ifaces || []) {
+      if (!iface.mac || iface.mac === '00:00:00:00:00:00') continue;
+      if (iface.internal) continue;
+      macs.push(iface.mac.toLowerCase());
     }
   }
-  
-  // Add CPU info
-  if (cpus.length > 0) {
-    hardwareInfo += cpus[0].model;
+  // Sorted + de-duplicated: enumeration order must not change the answer.
+  const stableMacs = [...new Set(macs)].sort().join('');
+
+  const cpus = os.cpus();
+  const hardwareInfo = stableMacs
+    + (cpus.length > 0 ? cpus[0].model : '')
+    + os.hostname()
+    + os.platform() + os.arch();
+
+  return crypto.createHash('sha256').update(hardwareInfo).digest('hex');
+}
+
+/** The pre-fix fingerprint, kept so an already-activated machine still matches. */
+function computeLegacyFingerprint() {
+  let hardwareInfo = '';
+  for (const [, ifaces] of Object.entries(os.networkInterfaces() || {})) {
+    for (const iface of ifaces || []) {
+      if (iface.mac && iface.mac !== '00:00:00:00:00:00') hardwareInfo += iface.mac;
+    }
   }
-  
-  // Add hostname
+  const cpus = os.cpus();
+  if (cpus.length > 0) hardwareInfo += cpus[0].model;
   hardwareInfo += os.hostname();
-  
-  // Add platform
   hardwareInfo += os.platform() + os.arch();
-  
-  // Create hash of hardware info
-  const hash = crypto.createHash('sha256')
-    .update(hardwareInfo)
-    .digest('hex')
-    .substring(0, 16)
-    .toUpperCase();
-  
-  // Format as XXXX-XXXX-XXXX-XXXX
-  return `${hash.slice(0,4)}-${hash.slice(4,8)}-${hash.slice(8,12)}-${hash.slice(12,16)}`;
+  return crypto.createHash('sha256').update(hardwareInfo).digest('hex');
+}
+
+/**
+ * The machine's identity, computed ONCE and then frozen on disk.
+ *
+ * This is the actual fix: no matter what the hardware fingerprint does later,
+ * the ID never moves again. Hardware is only consulted to choose the initial
+ * value.
+ *
+ * Migration: a machine that already holds a valid licence keeps the ID that
+ * licence was issued to, so existing customers are not invalidated by this
+ * change. Only a machine with no stored ID and no licence gets a fresh one.
+ */
+function getMachineId() {
+  const idPath = getMachineIdPath();
+
+  // 1. Already frozen — the normal path from the second run onwards.
+  try {
+    if (fs.existsSync(idPath)) {
+      const saved = JSON.parse(fs.readFileSync(idPath, 'utf8'));
+      if (saved && typeof saved.machineId === 'string' && saved.machineId.length > 0) {
+        return saved.machineId;
+      }
+    }
+  } catch (err) {
+    console.warn('⚠️ machine-id.json unreadable, re-deriving:', err.message);
+  }
+
+  // 2. First run after this upgrade. Prefer whichever fingerprint the existing
+  //    licence was issued against, so nobody is locked out by the change.
+  const stable = formatId(computeHardwareFingerprint());
+  const legacy = formatId(computeLegacyFingerprint());
+  let chosen = stable;
+  try {
+    const p = getLicensePath();
+    if (fs.existsSync(p)) {
+      const lic = JSON.parse(fs.readFileSync(p, 'utf8'));
+      if (lic && typeof lic.machineId === 'string') {
+        if (lic.machineId === legacy || lic.machineId === stable) chosen = lic.machineId;
+      }
+    }
+  } catch (err) {
+    console.warn('⚠️ Could not read licence while seeding machine ID:', err.message);
+  }
+
+  // 3. Freeze it.
+  try {
+    fs.mkdirSync(path.dirname(idPath), { recursive: true });
+    fs.writeFileSync(idPath, JSON.stringify({
+      machineId: chosen,
+      createdAt: new Date().toISOString(),
+      note: 'Frozen on first run. Hardware changes no longer alter this value.',
+    }, null, 2), 'utf8');
+  } catch (err) {
+    // Non-fatal: we still return a usable ID this session, it just isn't
+    // persisted yet. Better than refusing to start.
+    console.error('❌ Could not persist machine ID:', err.message);
+  }
+
+  return chosen;
 }
 
 /**

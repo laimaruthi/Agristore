@@ -6,12 +6,52 @@
   box-sizing: border-box;
 }
 
+/* ── Type foundation ──────────────────────────────────────────────────────────
+   One font declaration for the whole app, inherited rather than forced onto
+   every element with `*`. Inter is bundled (see main.jsx); the stack behind it
+   is a real one, so a missing font file degrades to the platform UI face
+   instead of to generic sans-serif.
+
+   `html` font-size is the anchor for the A- / A+ control: every Tailwind size,
+   padding and width is in rem, so changing this one value scales the entire
+   interface proportionally. FontScaleProvider overrides it inline at runtime. */
+html {
+  font-size: 16px;
+}
+
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen,
-    Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* Currency and quantity columns must line up; Inter's default proportional
+     digits make every amount in a table a different width. */
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keep tabular figures in form fields and tables even where a component
+   overrides the family. */
+input, select, textarea, table, .tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keyboard focus was only ever styled on inputs, leaving buttons, nav items
+   and table actions with no visible focus at all. :focus-visible keeps it off
+   mouse clicks. */
+:focus-visible {
+  outline: 2px solid var(--t-accent-from, #10b981);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Alert base styles — also defined in App.jsx for theme-awareness; these defaults
@@ -20,3 +60,42 @@ body {
 .alert-error   { background: rgba(239,68,68,.10); border-color: rgba(239,68,68,.30); color: #fecaca; }
 .alert-warning { background: rgba(245,158,11,.10); border-color: rgba(245,158,11,.30); color: #fde68a; }
 .alert-info    { background: rgba(59,130,246,.10); border-color: rgba(59,130,246,.30); color: #bfdbfe; }
+
+/* ── Document watermark ───────────────────────────────────────────────────────
+   The store mark sits behind invoice and purchase content. Two things make it
+   safe on a document people have to read numbers off:
+
+   1. Opacity is very low (5%). A watermark that competes with the figures on a
+      tax invoice is a liability, not branding.
+   2. pointer-events:none and aria-hidden, so it never intercepts a click and
+      is invisible to screen readers.
+
+   Printing is deliberate — print-color-adjust is already `exact` for these
+   documents, so what you see is what comes out of the printer. */
+.doc-watermark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.doc-watermark img {
+  width: 55%;
+  max-width: 360px;
+  height: auto;
+  /* The source is a 96px icon, so it is being upscaled ~4x. 0.08 is the point
+     where the mark reads clearly but the softness still doesn't, and the
+     figures printed over it stay at full contrast (verified by audit). */
+  opacity: 0.08;
+}
+
+/* Everything else in the document stacks above the mark. */
+#invoice-print > *:not(.doc-watermark),
+#purchase-print > *:not(.doc-watermark) {
+  position: relative;
+  z-index: 1;
+}

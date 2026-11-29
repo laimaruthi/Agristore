@@ -22,6 +22,114 @@ export const lineTotal = (l) => lineBase(l) + lineTax(l);
 // Cost of goods for a line = qty × unit cost captured at sale time.
 export const lineCost = (l) => num(l.qty) * num(l.cost);
 
+// ── Rounded line figures — what a document must DISPLAY, print and store ─────
+// A tax invoice has to foot: the CGST column must add up to the CGST total and
+// the line totals to the grand total. That only holds if rounding happens once
+// per line and every total is summed from the already-rounded figures. The raw
+// lineBase/lineTax above stay exact for internal maths; these are the printable
+// ones.
+export const lineBaseR = (l) => round2(lineBase(l));
+// Taken off the ROUNDED base so CGST = Taxable × rate can be verified straight
+// off the printed row.
+export const lineCgst = (l) => round2(lineBaseR(l) * (num(l.cgst) / 100));
+export const lineSgst = (l) => round2(lineBaseR(l) * (num(l.sgst) / 100));
+export const lineTotalR = (l) => round2(lineBaseR(l) + lineCgst(l) + lineSgst(l));
+
+// Totals for a whole invoice or purchase, summed from the rounded line figures.
+// Guarantees subtotal + totalTax === total AND that each printed column adds up
+// to its own total.
+export const documentTotals = (items = []) => {
+  const list = Array.isArray(items) ? items : [];
+  const subtotal = round2(list.reduce((s, l) => s + lineBaseR(l), 0));
+  const cgst = round2(list.reduce((s, l) => s + lineCgst(l), 0));
+  const sgst = round2(list.reduce((s, l) => s + lineSgst(l), 0));
+  const totalTax = round2(cgst + sgst);
+  return { subtotal, cgst, sgst, totalTax, total: round2(subtotal + totalTax) };
+};
+
+// ── Tax-inclusive entry (MRP → base + CGST + SGST) ────────────────────────────
+// Suppliers and price tags quote ONE all-in figure. These back out the GST
+// already baked into it so nobody has to reach for a calculator. This is the
+// exact inverse of lineTax():
+//   base = inclusive / (1 + (cgst% + sgst%)/100);   tax = inclusive − base
+export const gstRate = (cgstPct, sgstPct) => (num(cgstPct) + num(sgstPct)) / 100;
+
+export const exclusiveFromInclusive = (inclusive, cgstPct, sgstPct) =>
+  num(inclusive) / (1 + gstRate(cgstPct, sgstPct));
+
+export const inclusiveFromExclusive = (exclusive, cgstPct, sgstPct) =>
+  num(exclusive) * (1 + gstRate(cgstPct, sgstPct));
+
+// Full breakdown of an all-in amount. Every figure is rounded to paise and
+// reconciled so that base + cgst + sgst === total EXACTLY — the rounding
+// remainder is absorbed by `base`, never by a tax figure, because a printed
+// CGST/SGST amount has to match rate × base as closely as paise allow.
+// The tax is apportioned between CGST and SGST in the ratio of the rates
+// themselves, so an even 9/9 stays even and an uneven 12/6 splits 2:1.
+export const splitInclusive = (inclusive, cgstPct, sgstPct) => {
+  const total = round2(inclusive);
+  const c = num(cgstPct), s = num(sgstPct);
+  const rate = gstRate(c, s);
+  // No GST on this item (or a nonsensical negative rate): the whole amount is
+  // base. Guarding here keeps the c/(c+s) apportionment below free of 0/0.
+  if (rate <= 0) return { base: total, cgst: 0, sgst: 0, tax: 0, total };
+  const tax = round2(total - round2(total / (1 + rate)));
+  const cgst = round2(tax * (c / (c + s)));
+  const sgst = round2(tax - cgst);
+  return { base: round2(total - cgst - sgst), cgst, sgst, tax: round2(cgst + sgst), total };
+};
+
+// ── GST-wise sales summary (GSTR-1 style) ────────────────────────────────────
+// Groups every sold line by its GST rate slab, which is how GST returns are
+// filed: one row per rate, carrying taxable value and the CGST/SGST split.
+// Built from the same rounded line figures the invoices print, so the report
+// reconciles with the documents instead of being a second opinion.
+export const gstSummary = (invoices = []) => {
+  const slabs = new Map();
+  let taxable = 0, cgst = 0, sgst = 0;
+
+  for (const inv of invoices || []) {
+    for (const l of inv?.items || []) {
+      // The slab is the COMBINED rate — a 9+9 line is an 18% slab, which is
+      // how the rate is named on a return and how a shopkeeper thinks of it.
+      const rate = round2(num(l.cgst) + num(l.sgst));
+      const base = lineBaseR(l);
+      const c = lineCgst(l);
+      const sg = lineSgst(l);
+
+      const row = slabs.get(rate) || { rate, taxable: 0, cgst: 0, sgst: 0, lines: 0 };
+      row.taxable += base;
+      row.cgst += c;
+      row.sgst += sg;
+      row.lines += 1;
+      slabs.set(rate, row);
+
+      taxable += base; cgst += c; sgst += sg;
+    }
+  }
+
+  const rows = [...slabs.values()]
+    .map((r) => ({
+      ...r,
+      taxable: round2(r.taxable),
+      cgst: round2(r.cgst),
+      sgst: round2(r.sgst),
+      tax: round2(r.cgst + r.sgst),
+      total: round2(r.taxable + r.cgst + r.sgst),
+    }))
+    .sort((a, b) => a.rate - b.rate);
+
+  const totals = {
+    taxable: round2(taxable),
+    cgst: round2(cgst),
+    sgst: round2(sgst),
+    tax: round2(cgst + sgst),
+    total: round2(taxable + cgst + sgst),
+    invoices: (invoices || []).length,
+  };
+  return { rows, totals };
+};
+
 // Cost of goods sold for a whole invoice. Prefers the cost frozen on each line
 // at sale time; for legacy invoices without it, falls back to a per-line cost
 // lookup (e.g. the item's current purchase price) when provided.

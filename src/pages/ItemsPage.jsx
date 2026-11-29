@@ -6,12 +6,11 @@ import { useToast } from "../components/UIComponents";
 import { Modal, Input, Btn, Badge } from "../components/UIComponents";
 import { Pagination } from "../components/Pagination";
 import { BatchList } from "../components/BatchComponents";
-import { ManageCategoriesModal } from "../components/FormComponents";
+import { ManageCategoriesModal, InclusivePriceField } from "../components/FormComponents";
 import { usePagination } from "../hooks";
-import { fmtCurrency, fmtDate, exportCSV, newId, expiryStatus, compressImage, num } from "../utils/helpers";
+import { fmtCurrency, fmtDate, exportCSV, newId, expiryStatus, compressImage, num, round2, gstRate, exclusiveFromInclusive, inclusiveFromExclusive } from "../utils/helpers";
+import { can } from "../utils/permissions";
 
-// Role-based permission check
-const isManager = (user) => user?.role === "manager" || user?.role === "admin";
 
 // ── Blank Item Template ───────────────────────────────────────────────────────
 export const BLANK_ITEM = () => ({
@@ -34,31 +33,51 @@ export const BLANK_ITEM = () => ({
 function CategoryField({ label, value, onChange, categories, onAddCategory, onRemoveCategory }) {
   const [showAdd, setShowAdd] = useState(false);
   const [newCat, setNewCat] = useState("");
+  const safeCats = Array.isArray(categories) ? categories : [];
+  // A <select> fires no change event for the option it is ALREADY on. With no
+  // saved categories the only option was "+ Add new category…", so it was the
+  // selected one and clicking it did nothing — the add panel never opened.
+  // Keeping the current value in the list guarantees something real is
+  // selected, and also stops the box from showing a different category than
+  // the one that will actually be saved.
+  const options = !value || safeCats.includes(value) ? safeCats : [value, ...safeCats];
 
   const addCat = () => {
-    if (newCat.trim() && !categories.includes(newCat.trim())) {
-      onAddCategory(newCat.trim());
-      onChange(newCat.trim());
-      setNewCat("");
-      setShowAdd(false);
-    }
+    const t = newCat.trim();
+    if (!t) return;
+    if (!safeCats.includes(t)) onAddCategory(t);
+    onChange(t);
+    setNewCat("");
+    setShowAdd(false);
   };
 
   return (
     <div>
       <label className="block text-xs font-semibold text-emerald-400/70 uppercase tracking-wide mb-1">{label}</label>
       <div className="flex gap-2">
-        <select
-          value={value}
-          onChange={(e) => {
-            if (e.target.value === "__add__") setShowAdd(true);
-            else onChange(e.target.value);
-          }}
-          className="flex-1 border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/30"
-        >
-          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-          <option value="__add__">+ Add new category...</option>
-        </select>
+        {options.length === 0 ? (
+          // Nothing to choose between — a dropdown whose only entry is an
+          // action can't be clicked, so offer the action as a button.
+          <button
+            type="button"
+            onClick={() => setShowAdd(true)}
+            className="flex-1 text-left border border-dashed border-emerald-700/40 rounded-xl px-3 py-2.5 text-sm text-emerald-400/70 hover:bg-emerald-900/20 transition-colors"
+          >
+            + Add new category...
+          </button>
+        ) : (
+          <select
+            value={value}
+            onChange={(e) => {
+              if (e.target.value === "__add__") setShowAdd(true);
+              else onChange(e.target.value);
+            }}
+            className="flex-1 border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/30"
+          >
+            {options.map((c) => <option key={c} value={c}>{c}</option>)}
+            <option value="__add__">+ Add new category...</option>
+          </select>
+        )}
       </div>
       {showAdd && (
         <div className="flex gap-2 mt-2 p-3 rounded-xl bg-emerald-900/20 border border-emerald-700/30">
@@ -201,8 +220,17 @@ export function ItemsPage({
   itemsStockFilter,
   setItemsStockFilter,
   purchases,
+  searchPrefill, setSearchPrefill,
 }) {
-  const [search, setSearch] = useState("");
+  // Global header search hands the page a term so a picked result lands here
+  // already filtered. Consumed once, then cleared so it can't re-apply on a
+  // later visit or fight the user's own typing.
+  const [search, setSearch] = useState(searchPrefill || "");
+  useEffect(() => {
+    if (!searchPrefill) return;
+    setSearch(searchPrefill);
+    setSearchPrefill?.("");
+  }, [searchPrefill, setSearchPrefill]);
   const [filterCat, setFilterCat] = useState("all");
   const [stockFilter, setStockFilter] = useState(itemsStockFilter || "all");
   const [expiryFilter, setExpiryFilter] = useState("all");
@@ -211,6 +239,14 @@ export function ItemsPage({
   const [form, setForm] = useState(BLANK_ITEM());
   const [bulkRows, setBulkRows] = useState([BLANK_ITEM(), BLANK_ITEM(), BLANK_ITEM()]);
   const [bulkNewCat, setBulkNewCat] = useState(null);
+  // Which row asked for the new category — without it the category was created
+  // but the row that triggered it stayed on its old value.
+  const [bulkNewCatRow, setBulkNewCatRow] = useState(null);
+  // The bulk grid is too tight for a per-row breakdown panel, so the Price
+  // column is switched for the whole batch — a sheet of price tags is all
+  // MRPs or all base prices, rarely a mix. Rows still store the base in
+  // `price`; `priceDraft` only holds what was typed.
+  const [bulkPriceIncl, setBulkPriceIncl] = useState(false);
   const [stockModal, setStockModal] = useState(null);
   const [batchModalItem, setBatchModalItem] = useState(null);
   const [stockDelta, setStockDelta] = useState("");
@@ -230,9 +266,12 @@ export function ItemsPage({
   const showToast = useToast();
   
   // Role-based permissions
-  const canEditPrice = isManager(user);  // Only managers can edit prices
-  const canDelete = isManager(user);     // Only managers can delete items
-  const canEdit = true;                  // Both can edit other fields
+  // canEditPrice used to be computed here and then never read — the comment
+  // claimed a rule the code didn't apply. It is now enforced on every price
+  // input on this page.
+  const canEditPrice = can(user, "edit_price");
+  const canDelete = can(user, "delete_items");
+  const canEdit = true;                  // Staff may edit non-price fields
 
   // Sync with external filter from Dashboard navigation
   useEffect(() => {
@@ -371,7 +410,7 @@ export function ItemsPage({
   };
 
   const openAdd = () => { setForm(BLANK_ITEM()); setFormError(""); setModal("add"); };
-  const openBulk = () => { setBulkRows([BLANK_ITEM(), BLANK_ITEM(), BLANK_ITEM()]); setBulkNewCat(null); setModal("bulk"); };
+  const openBulk = () => { setBulkRows([BLANK_ITEM(), BLANK_ITEM(), BLANK_ITEM()]); setBulkNewCat(null); setBulkNewCatRow(null); setBulkPriceIncl(false); setModal("bulk"); };
   const openEdit = (item) => {
     setSelected(item);
     setForm({
@@ -443,6 +482,41 @@ export function ItemsPage({
     setModal(null);
     setIsSaving(false);
     saveLockRef.current = false;
+  };
+
+  // Create a category from the bulk grid and select it on the row that asked
+  // for it — picking "+ Add new category…" is a way of choosing a category,
+  // not just of defining one.
+  const addBulkCategory = () => {
+    const t = (bulkNewCat || "").trim();
+    if (!t) return;
+    onAddCategory(t);
+    if (bulkNewCatRow !== null) {
+      setBulkRows((p) => p.map((r, i) => i === bulkNewCatRow ? { ...r, category: t } : r));
+    }
+    showToast(`Category "${t}" added`, "success");
+    setBulkNewCat(null);
+    setBulkNewCatRow(null);
+  };
+
+  // Re-derive a bulk row's tax-exclusive `price` from whatever is in its box.
+  // Called on every edit that can move the answer: the price itself, and the
+  // CGST/SGST rates the all-in figure is divided by.
+  const bulkRowPriced = (row, draft) => {
+    const typed = draft ?? row.priceDraft ?? row.price;
+    return bulkPriceIncl
+      ? { ...row, priceDraft: typed, price: String(round2(exclusiveFromInclusive(typed, row.cgst, row.sgst))) }
+      : { ...row, priceDraft: typed, price: String(typed) };
+  };
+
+  // Flip the whole Price column. Each row's figure is carried across rather
+  // than cleared, so ₹100 base reads as ₹118 inclusive and nothing is lost.
+  const toggleBulkIncl = (on) => {
+    setBulkRows((p) => p.map((r) => ({
+      ...r,
+      priceDraft: String(on ? round2(inclusiveFromExclusive(r.price, r.cgst, r.sgst)) : round2(num(r.price))),
+    })));
+    setBulkPriceIncl(on);
   };
 
   const saveBulk = () => {
@@ -670,8 +744,16 @@ export function ItemsPage({
                   : profit > 0 ? "text-emerald-400"
                   : profit === 0 ? "text-amber-400"
                   : "text-red-400";
+                // The whole row opens the item: reaching for one small button to
+                // do the most common thing is needless precision at a counter.
+                // Enter/Space do the same, and the Actions cell stops the click
+                // so its own buttons keep working.
                 return (
-                <tr key={i.id} className={`transition-colors ${i.stock <= i.minStock && (i.minStock || 0) > 0 ? "bg-red-900/20" : "hover:bg-emerald-800/20"}`}>
+                <tr key={i.id} role="button" tabIndex={0}
+                  onClick={() => openEdit(i)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openEdit(i); } }}
+                  aria-label={`Open ${i.name}`}
+                  className={`transition-colors cursor-pointer ${i.stock <= i.minStock && (i.minStock || 0) > 0 ? "bg-red-900/20" : "hover:bg-emerald-800/20"}`}>
                   <td className="px-3 py-2">
                     {i.image ? (
                       <img src={i.image} alt={i.name} className="w-16 h-16 rounded-lg object-cover border border-emerald-700/30" />
@@ -716,7 +798,7 @@ export function ItemsPage({
                       );
                     })()}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                     <div className="flex gap-1.5 flex-wrap">
                       <Btn size="sm" variant="secondary" onClick={() => { setStockModal(i); setStockDelta(""); setStockDir("add"); }}>Stock</Btn>
                       {storeInfo?.features?.batch_tracking !== false && <Btn size="sm" variant="outline" onClick={() => setBatchModalItem(i)}>📦 Batches</Btn>}
@@ -793,8 +875,17 @@ export function ItemsPage({
                 return next;
               });
             }} categories={categories} onAddCategory={onAddCategory} onRemoveCategory={onRemoveCategory} />
-            <div className="grid grid-cols-2 gap-3">
-              <Input label="Sales Price (₹)" type="number" value={form.price} onChange={ff("price")} placeholder="0" />
+            <div className="grid grid-cols-2 gap-3 items-start">
+              {/* Stores the tax-exclusive base price either way — ticking
+                  "includes GST" only changes how the figure is typed in. */}
+              <InclusivePriceField
+                disabled={!canEditPrice}
+                label="Sales Price (₹)"
+                value={form.price}
+                onChange={(v) => { setForm((p) => ({ ...p, price: v })); setFormError(""); }}
+                cgst={form.cgst}
+                sgst={form.sgst}
+              />
               <Input label="Discount (%)" type="number" value={form.discount} onChange={ff("discount")} placeholder="0" />
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -835,13 +926,17 @@ export function ItemsPage({
               </div>
             </div>
             {/* Purchase Price for profit tracking */}
-            <Input 
-              label="Purchase Price" 
-              type="number" 
-              value={form.purchasePrice || ""} 
-              onChange={(e) => setForm((p) => ({ ...p, purchasePrice: e.target.value }))} 
-              placeholder="0" 
+            {/* COGS is computed from this figure, so it is stored net of GST
+                like every other price — the toggle only changes how it's typed. */}
+            <InclusivePriceField
+              disabled={!canEditPrice}
+              label="Purchase Price"
+              value={form.purchasePrice || ""}
+              onChange={(v) => setForm((p) => ({ ...p, purchasePrice: v }))}
+              cgst={form.cgst}
+              sgst={form.sgst}
               hint="Cost price for profit calculation"
+              toggleLabel="This cost includes GST"
             />
             {/* Expiry Date */}
             <div>
@@ -891,38 +986,35 @@ export function ItemsPage({
                   value={bulkNewCat}
                   onChange={(e) => setBulkNewCat(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && bulkNewCat.trim()) {
-                      onAddCategory(bulkNewCat.trim());
-                      showToast(`Category "${bulkNewCat.trim()}" added`, "success");
-                      setBulkNewCat(null);
-                    } else if (e.key === "Escape") {
-                      setBulkNewCat(null);
-                    }
+                    if (e.key === "Enter") addBulkCategory();
+                    else if (e.key === "Escape") { setBulkNewCat(null); setBulkNewCatRow(null); }
                   }}
                   className="flex-1 max-w-48 border border-emerald-700/30 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                   placeholder="New category name…"
                 />
-                <Btn
-                  size="sm"
-                  onClick={() => {
-                    if (bulkNewCat.trim()) {
-                      onAddCategory(bulkNewCat.trim());
-                      showToast(`Category "${bulkNewCat.trim()}" added`, "success");
-                      setBulkNewCat(null);
-                    }
-                  }}
-                  disabled={!bulkNewCat.trim()}
-                >
+                <Btn size="sm" onClick={addBulkCategory} disabled={!bulkNewCat.trim()}>
                   Add
                 </Btn>
-                <Btn size="sm" variant="secondary" onClick={() => setBulkNewCat(null)}>✕</Btn>
+                <Btn size="sm" variant="secondary" onClick={() => { setBulkNewCat(null); setBulkNewCatRow(null); }}>✕</Btn>
               </div>
             )}
+            <label className="flex items-center gap-2 cursor-pointer select-none w-fit">
+              <input
+                type="checkbox"
+                checked={bulkPriceIncl}
+                disabled={!canEditPrice}
+                onChange={(e) => toggleBulkIncl(e.target.checked)}
+                className="accent-emerald-500 w-3.5 h-3.5"
+              />
+              <span className="text-xs text-emerald-400/70">
+                Prices below include GST — the base price is worked out per row
+              </span>
+            </label>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="thead-sticky">
                   <tr>
-                    {["Name *", "Category", "Price", "Disc%", "Stock", "Min", "CGST%", "SGST%", ""].map((h) => (
+                    {["Name *", "Category", bulkPriceIncl ? "Price (incl. GST)" : "Price", "Disc%", "Stock", "Min", "CGST%", "SGST%", ""].map((h) => (
                       <th key={h} className="text-left px-2 py-2 text-xs font-bold text-emerald-500/50">{h}</th>
                     ))}
                   </tr>
@@ -945,33 +1037,63 @@ export function ItemsPage({
                             const v = e.target.value;
                             if (v === "__add__") {
                               setBulkNewCat("");
+                              setBulkNewCatRow(idx);
                             } else {
                               const gst = Number(categoryGst?.[v]);
                               const half = Number.isFinite(gst) && gst >= 0 ? gst / 2 : null;
-                              setBulkRows((p) => p.map((r, i) => i === idx ? {
-                                ...r,
-                                category: v,
-                                ...(half !== null ? { cgst: String(half), sgst: String(half) } : {}),
-                              } : r));
+                              setBulkRows((p) => p.map((r, i) => {
+                                if (i !== idx) return r;
+                                const next = {
+                                  ...r,
+                                  category: v,
+                                  ...(half !== null ? { cgst: String(half), sgst: String(half) } : {}),
+                                };
+                                // New rates → the all-in figure splits differently.
+                                return half !== null ? bulkRowPriced(next) : next;
+                              }));
                             }
                           }}
                           className="w-28 border border-emerald-700/30 rounded-lg px-2 py-1.5 text-sm bg-emerald-900/30 focus:outline-none"
                         >
+                          {/* Same trap as the single-item form: a <select>
+                              already sitting on "+ Add new category…" fires no
+                              change event when you pick it. Listing the row's
+                              own category keeps a real option selected. */}
+                          {row.category && !categories.includes(row.category) && (
+                            <option value={row.category}>{row.category}</option>
+                          )}
                           {categories.map((c) => <option key={c} value={c}>{c}</option>)}
                           <option value="__add__">+ Add new category...</option>
                         </select>
                       </td>
                       {["price", "discount", "stock", "minStock", "cgst", "sgst"].map((k) => {
                         const w = k === "price" ? "w-20" : (k === "cgst" || k === "sgst") ? "w-14" : "w-16";
+                        const isRate = k === "cgst" || k === "sgst";
                         return (
-                          <td key={k} className="px-1 py-1.5">
+                          <td key={k} className="px-1 py-1.5 align-top">
                             <input
                               type="number"
-                              value={row[k]}
-                              onChange={(e) => setBulkRows((p) => p.map((r, i) => i === idx ? { ...r, [k]: e.target.value } : r))}
+                              disabled={k === "price" && !canEditPrice}
+                              value={k === "price" && bulkPriceIncl ? (row.priceDraft ?? row.price) : row[k]}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                setBulkRows((p) => p.map((r, i) => {
+                                  if (i !== idx) return r;
+                                  if (k === "price") return bulkRowPriced(r, v);
+                                  // A rate edit changes the divisor, so the base
+                                  // has to be recomputed off the SAME typed figure.
+                                  const next = { ...r, [k]: v };
+                                  return isRate ? bulkRowPriced(next) : next;
+                                }));
+                              }}
                               className={`${w} border border-emerald-700/30 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500/30`}
                               placeholder="0"
                             />
+                            {k === "price" && bulkPriceIncl && gstRate(row.cgst, row.sgst) > 0 && (
+                              <div className="text-[10px] text-emerald-500/60 mt-0.5 whitespace-nowrap">
+                                base {fmtCurrency(row.price)}
+                              </div>
+                            )}
                           </td>
                         );
                       })}

@@ -19,6 +19,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('save-backup-file', { folderPath, fileName, content }),
   checkFolderAccess: (folderPath) => ipcRenderer.invoke('check-folder-access', folderPath),
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
+
+  // Document export / share
+  exportPDF: (suggestedName, opts) => ipcRenderer.invoke('export-pdf', { suggestedName, silent: !!opts?.silent }),
+  showItemInFolder: (filePath) => ipcRenderer.invoke('show-item-in-folder', filePath),
+  openExternal: (url) => ipcRenderer.invoke('open-external', url),
   
   // License operations
   license: {

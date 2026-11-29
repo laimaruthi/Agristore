@@ -1,7 +1,7 @@
 /**
  * Invoices Page - Sales invoicing, payment tracking
  */
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import * as XLSX from "xlsx";
 import { 
   Modal, Input, Btn, Badge, useToast, 
@@ -13,13 +13,39 @@ import { Pagination } from "../components/Pagination";
 import { EmptyState } from "../components/LoadingStates";
 import { usePagination, useDebouncedValue } from "../hooks";
 import riceIcon from "../assets/sheaf-of-rice.png";
+import DocWatermark from "../components/DocWatermark";
 import {
   fmtCurrency, fmtDate, fmtDateTime, today, nowTimestamp,
   newId, newInvId, exportCSV, isOverdue, daysSinceInvoice,
   amountInWords, stateCodeToName,
-  num, round2, lineBase, lineTax, lineTotal, lineCost
+  num, round2, lineCost,
+  lineBaseR, lineCgst, lineSgst, lineTotalR, documentTotals,
+  exclusiveFromInclusive, inclusiveFromExclusive, splitInclusive, gstRate
 } from "../utils/helpers";
 import { consumeStockFIFO } from "../services/batchTracking";
+import { can } from "../utils/permissions";
+import { buildInvoiceMessage, shareViaWhatsApp, exportPdf, pdfFileName } from "../utils/share";
+
+// ── Printed-document palette ──────────────────────────────────────────────────
+// Deliberately NOT the app theme. A customer's tax invoice shouldn't turn pink
+// because the shopkeeper picked Rose Modern, and a statutory document needs a
+// stable identity. Colour here is accent only: every figure stays legible if
+// the invoice is photocopied in black and white.
+const DOC = {
+  ink: "#0f172a",          // body text
+  muted: "#64748b",        // labels, secondary lines
+  line: "#cbd5e1",         // rules and cell borders
+  brand: "#047857",        // header band, table head  (white text: 5.5:1)
+  brandDeep: "#065f46",    // gradient end
+  tintA: "#ecfdf5",        // panel / zebra tint
+  tintB: "#f8fafc",        // neutral panel
+  accentInk: "#065f46",    // headings on a tinted panel
+};
+const STATUS_STYLE = {
+  paid:    { bg: "#dcfce7", fg: "#166534", label: "PAID" },
+  partial: { bg: "#fef3c7", fg: "#92400e", label: "PARTIALLY PAID" },
+  pending: { bg: "#fee2e2", fg: "#991b1b", label: "UNPAID" },
+};
 
 export default function InvoicesPage({ 
   invoices, setInvoices, customers, setCustomers, items, setItems, 
@@ -50,6 +76,13 @@ export default function InvoicesPage({
   const [invoiceFormat, setInvoiceFormat] = useState("simple"); // "simple" or "gst"
   const [deliveryModal, setDeliveryModal] = useState(null);
   const canEdit = true;
+  // The per-line price override is a price change like any other.
+  const canEditPrice = can(user, "edit_price");
+  // Editing a saved invoice rewrites recorded amounts just as deleting it
+  // does — same restriction. Creating invoices stays open to staff.
+  const canEditInvoice = can(user, "edit_invoices");
+  // Deleting an invoice destroys financial history — managers only.
+  const canDelete = can(user, "delete_invoices");
   
   const debouncedSearch = useDebouncedValue(invSearch, 300);
 
@@ -62,9 +95,14 @@ export default function InvoicesPage({
   
   const selectedCustomerDue = custId ? getCustomerDue(custId) : 0;
 
-  const openEditInv = (inv) => { setEditInv(inv); setEditDate(inv.date); setEditPaid(String(inv.paidAmount || 0)); };
+  const openEditInv = (inv) => {
+    // Guard the action, not just the button.
+    if (!canEditInvoice) { showToast("Only a manager can edit a saved invoice", "error"); return; }
+    setEditInv(inv); setEditDate(inv.date); setEditPaid(String(inv.paidAmount || 0));
+  };
   const saveEditInvoice = () => {
     if (!editInv) return;
+    if (!canEditInvoice) { showToast("Only a manager can edit a saved invoice", "error"); setEditInv(null); return; }
     // ✅ FP-safe rounding + tolerance (same logic as recordPayment)
     const total = Math.round((editInv.total || 0) * 100) / 100;
     const paidRaw = Math.min(Number(editPaid) || 0, total);
@@ -110,12 +148,40 @@ export default function InvoicesPage({
       }
       // Capture the unit cost at sale time (frozen on the line) so profit/COGS
       // reporting is correct even if the item's purchase price changes later.
-      return [...p, { itemId: item.id, name: item.name, qty, price: Number(item.price) || 0, discount: Number(item.discount) || 0, cgst: Number(item.cgst) || 0, sgst: Number(item.sgst) || 0, cost: num(item.purchasePrice), delivered: false }];
+      // priceDraft/priceIncl are compose-time UI state only — stripped before
+      // the invoice is stored (see saveInvoice). `price` stays tax-exclusive.
+      return [...p, { itemId: item.id, name: item.name, qty, price: Number(item.price) || 0, priceDraft: String(Number(item.price) || 0), priceIncl: false, discount: Number(item.discount) || 0, cgst: Number(item.cgst) || 0, sgst: Number(item.sgst) || 0, cost: num(item.purchasePrice), delivered: false }];
     });
     setAddItemId(""); setAddQty(1);
   };
 
   const removeLine = (idx) => setInvItems((p) => p.filter((_, i) => i !== idx));
+
+  // Edit a line's unit price. `price` on the line is always the tax-EXCLUSIVE
+  // figure the rest of the app computes from; when the line is in inclusive
+  // mode the typed all-in amount is back-solved into it.
+  const updateLinePrice = (idx, value) => {
+    setLineError("");
+    setInvItems((p) => p.map((l, i) => {
+      if (i !== idx) return l;
+      const price = l.priceIncl
+        ? round2(exclusiveFromInclusive(value, l.cgst, l.sgst))
+        : round2(num(value));
+      return { ...l, priceDraft: value, price: Math.max(0, price) };
+    }));
+  };
+
+  // Flip one line between typing an all-in price and a pre-tax one. The stored
+  // base price does not move — only the figure shown in the box.
+  const toggleLineIncl = (idx) => setInvItems((p) => p.map((l, i) => {
+    if (i !== idx) return l;
+    const next = !l.priceIncl;
+    return {
+      ...l,
+      priceIncl: next,
+      priceDraft: String(next ? round2(inclusiveFromExclusive(l.price, l.cgst, l.sgst)) : round2(l.price)),
+    };
+  }));
 
   // Edit the quantity of a line already added to the invoice. Clamps to at
   // least 1 and to the item's available stock (warns if the cap is hit).
@@ -132,26 +198,28 @@ export default function InvoicesPage({
     }));
   };
 
-  // lineBase/lineTax/lineTotal now come from helpers (single source of truth).
-  const subtotal = invItems.reduce((s, l) => s + lineBase(l), 0);
-  const totalTax = invItems.reduce((s, l) => s + lineTax(l), 0);
-  const grandTotal = subtotal + totalTax;
+  // Summed from the rounded line figures so the preview, the stored invoice
+  // and the printed document all agree to the paise.
+  const { subtotal, totalTax, total: grandTotal } = documentTotals(invItems);
 
   const saveInvoice = () => {
     if (!custId || invItems.length === 0) return;
-    // Round base + tax to paise, then derive total from them so the stored
-    // figures reconcile exactly: subtotal + totalTax = total. Tolerance on the
-    // paid check avoids the floating-point "partial when paid in full" bug.
-    const sub = round2(subtotal);
-    const tax = round2(totalTax);
-    const gt = round2(sub + tax);
+    // Already rounded per line by documentTotals, so subtotal + totalTax = total
+    // holds exactly and matches what the invoice prints. Tolerance on the paid
+    // check avoids the floating-point "partial when paid in full" bug.
+    const sub = subtotal;
+    const tax = totalTax;
+    const gt = grandTotal;
     const paidRaw = Math.min(Number(paidAmountInput) || 0, gt);
     const paid = round2(paidRaw);
     const status = paid + 0.005 >= gt ? "paid" : paid > 0 ? "partial" : "pending";
     const initPayments = paid > 0 ? [{ date: nowTimestamp(), amount: paid, method: invoicePaymentMethod, note: "Initial payment", recordedBy: user.name }] : [];
     // Freeze cost-of-goods-sold on the invoice for correct profit reporting.
     const cogs = round2(invItems.reduce((s, l) => s + lineCost(l), 0));
-    const inv = { id: newInvId(invoices), customerId: Number(custId), date: nowTimestamp(), status, paidAmount: paid, payments: initPayments, items: invItems, subtotal: sub, totalTax: tax, total: gt, cogs, createdBy: user.name };
+    // Drop the compose-only price-entry fields so a stored invoice line keeps
+    // exactly the shape it has always had.
+    const storedItems = invItems.map(({ priceDraft, priceIncl, ...line }) => line);
+    const inv = { id: newInvId(invoices), customerId: Number(custId), date: nowTimestamp(), status, paidAmount: paid, payments: initPayments, items: storedItems, subtotal: sub, totalTax: tax, total: gt, cogs, createdBy: user.name };
     setInvoices((p) => [...p, inv]);
     // item.stock is the authoritative on-hand quantity (shown everywhere).
     setItems((prev) => prev.map((item) => { const l = invItems.find((l) => String(l.itemId) === String(item.id)); if (!l) return item; const ns = Math.max(0, item.stock - l.qty); addActivity(`Stock reduced: ${item.name} → ${ns}`, "stock"); return { ...item, stock: ns }; }));
@@ -218,6 +286,77 @@ export default function InvoicesPage({
   };
 
   const printInvoice = () => window.print();
+
+  // ── Export / share ──────────────────────────────────────────────────────────
+  // Both actions act on whichever invoice is open, and both render the same
+  // node the printer would, so the PDF matches the on-screen document exactly
+  // (including the Simple / GST Tax Invoice format currently selected).
+  const [sharing, setSharing] = useState(false);
+
+  const downloadInvoicePdf = async (inv) => {
+    if (sharing) return;
+    setSharing(true);
+    try {
+      const res = await exportPdf(pdfFileName("Invoice", inv.id));
+      if (res?.viaPrintDialog) showToast("Choose 'Save as PDF' in the print dialog", "info");
+      else if (res?.success) showToast(`Saved ${res.filePath.split(/[\\/]/).pop()}`, "success");
+      else if (!res?.canceled) showToast(res?.error || "Could not save the PDF", "error");
+    } finally { setSharing(false); }
+  };
+
+  // ── Row-level share / download from the invoice list ───────────────────────
+  // The PDF is produced by rendering the window through the print stylesheet,
+  // which needs the document itself on screen. From a list row there is no
+  // document, so these open the invoice first and fire once it has painted.
+  const [pendingDocAction, setPendingDocAction] = useState(null);
+  // Held in a ref, not cleaned up by the effect that sets it: clearing
+  // pendingDocAction re-runs that effect, and an effect-scoped cleanup would
+  // cancel the timer it had only just scheduled.
+  const docActionTimer = useRef(null);
+  useEffect(() => () => clearTimeout(docActionTimer.current), []);
+
+  const rowDocAction = (inv, kind) => {
+    setPendingDocAction({ id: inv.id, kind });
+    setInvoiceState((s) => ({ ...s, view: "detail", selected: inv }));
+  };
+
+  const shareInvoiceWhatsApp = async (inv) => {
+    if (sharing) return;
+    const cust = customers.find((c) => String(c.id) === String(inv.customerId));
+    if (!cust?.phone) showToast("No phone number on file — pick the contact in WhatsApp", "warning");
+    setSharing(true);
+    try {
+      const pdf = await shareViaWhatsApp({
+        phone: cust?.phone,
+        message: buildInvoiceMessage(inv, { storeName: storeInfo?.name, customer: cust }),
+        suggestedName: pdfFileName("Invoice", inv.id),
+      });
+      showToast(
+        pdf?.success
+          ? "PDF saved and WhatsApp opened — drag the file into the chat"
+          : "WhatsApp opened with the invoice summary",
+        "success"
+      );
+    } finally { setSharing(false); }
+  };
+
+  useEffect(() => {
+    if (!pendingDocAction || view !== "detail" || String(selected?.id) !== String(pendingDocAction.id)) return;
+    const { kind } = pendingDocAction;
+    setPendingDocAction(null);
+    // useEffect already runs after the DOM is committed, so the document node
+    // exists by now. A timeout (not requestAnimationFrame) because Electron
+    // throttles rAF in an unfocused or occluded window — the callback simply
+    // never fires and the export silently does nothing.
+    clearTimeout(docActionTimer.current);
+    docActionTimer.current = setTimeout(() => {
+      if (kind === "pdf") downloadInvoicePdf(selected);
+      else shareInvoiceWhatsApp(selected);
+    }, 60);
+    // downloadInvoicePdf / shareInvoiceWhatsApp are recreated every render;
+    // depending on them would re-run this on each one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDocAction, view, selected]);
 
   // ── Delivery management ─────────────────────────────────────────────────────
   const updateInvoiceItems = (invoiceId, mapper) => {
@@ -407,6 +546,8 @@ export default function InvoicesPage({
 
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const deleteInvoice = (inv) => {
+    // Hiding the button is not enforcement — guard the action itself.
+    if (!canDelete) { showToast("Only a manager can delete an invoice", "error"); setDeleteConfirm(null); return; }
     setItems((prev) => prev.map((item) => {
       const line = inv.items.find((l) => String(l.itemId) === String(item.id));
       if (!line) return item;
@@ -573,11 +714,29 @@ export default function InvoicesPage({
                               className="w-7 h-7 rounded-lg border border-emerald-700/30 bg-emerald-900/20 text-emerald-300 font-bold leading-none hover:bg-emerald-800/30">+</button>
                           </div>
                         </td>
-                        <td className="px-3 py-2.5">{fmtCurrency(l.price)}</td>
+                        <td className="px-3 py-2.5">
+                          <input type="number" min={0} step="0.01" value={l.priceDraft ?? l.price}
+                            onChange={(e) => updateLinePrice(i, e.target.value)}
+                            disabled={!canEditPrice} readOnly={!canEditPrice}
+                            title={canEditPrice ? undefined : "Only a manager can change prices"}
+                            aria-label={`Unit price for ${l.name}`}
+                            className="w-24 border border-emerald-700/30 rounded-lg px-2 py-1 text-sm bg-emerald-900/20 focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
+                          {gstRate(l.cgst, l.sgst) > 0 && (
+                            <label className="flex items-center gap-1 mt-1 cursor-pointer select-none">
+                              <input type="checkbox" checked={!!l.priceIncl} onChange={() => toggleLineIncl(i)}
+                                disabled={!canEditPrice}
+                                className="accent-emerald-500 w-3 h-3 disabled:opacity-40" />
+                              <span className="text-[10px] text-emerald-500/60">incl. GST</span>
+                            </label>
+                          )}
+                          {l.priceIncl && (
+                            <div className="text-[10px] text-emerald-500/50 mt-0.5">base {fmtCurrency(l.price)}</div>
+                          )}
+                        </td>
                         <td className="px-3 py-2.5">{l.discount}%</td>
-                        <td className="px-3 py-2.5">{fmtCurrency(lineBase(l))}</td>
+                        <td className="px-3 py-2.5">{fmtCurrency(lineBaseR(l))}</td>
                         <td className="px-3 py-2.5 text-xs text-emerald-500/50">C:{l.cgst}%+S:{l.sgst}%</td>
-                        <td className="px-3 py-2.5 font-bold text-emerald-400">{fmtCurrency(lineTotal(l))}</td>
+                        <td className="px-3 py-2.5 font-bold text-emerald-400">{fmtCurrency(lineTotalR(l))}</td>
                         <td className="px-3 py-2.5">
                           <button onClick={() => setInvItems((p) => p.map((item, idx) => idx === i ? { ...item, delivered: !item.delivered } : item))}
                             className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${l.delivered ? "bg-emerald-600/20 text-emerald-400 border border-emerald-600/30" : "bg-amber-900/20 text-amber-400 border border-amber-700/30"}`}>
@@ -652,11 +811,12 @@ export default function InvoicesPage({
     const liveInv = invoices.find((inv) => inv.id === selected.id) || selected;
     const sel = liveInv;
     const cust = sel.customerId != null ? customers.find((c) => String(c.id) === String(sel.customerId)) : null;
-    const dSubtotal = sel.items.reduce((s, l) => s + lineBase(l), 0);
-    const dTax = sel.items.reduce((s, l) => s + lineTax(l), 0);
-    const dCgstTotal = sel.items.reduce((s, l) => s + lineBase(l) * (num(l.cgst) / 100), 0);
-    const dSgstTotal = sel.items.reduce((s, l) => s + lineBase(l) * (num(l.sgst) / 100), 0);
-    const dTotal = dSubtotal + dTax;
+    // Same rounded-line sums the invoice was saved with, so the printed CGST /
+    // SGST columns add up to these totals exactly.
+    const {
+      subtotal: dSubtotal, cgst: dCgstTotal, sgst: dSgstTotal,
+      totalTax: dTax, total: dTotal,
+    } = documentTotals(sel.items);
     const stateName = stateCodeToName[storeInfo.stateCode] || "Tamil Nadu";
     
     return (
@@ -683,9 +843,11 @@ export default function InvoicesPage({
                 GST Tax Invoice
               </button>
             </div>
-            {canEdit && <Btn variant="outline" size="sm" onClick={() => openEditInv(sel)}>✏️ Edit</Btn>}
-            {canEdit && <button onClick={() => setDeleteConfirm(sel)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl text-red-400 border border-red-800/30 hover:bg-red-900/30 transition-colors"><Icon name="trash" size={14} /> Delete</button>}
+            {canEditInvoice && <Btn variant="outline" size="sm" onClick={() => openEditInv(sel)}>✏️ Edit</Btn>}
+            {canDelete && <button onClick={() => setDeleteConfirm(sel)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl text-red-400 border border-red-800/30 hover:bg-red-900/30 transition-colors"><Icon name="trash" size={14} /> Delete</button>}
             <Btn variant="outline" size="sm" onClick={printInvoice}>🖨 Print</Btn>
+            <Btn variant="outline" size="sm" disabled={sharing} onClick={() => downloadInvoicePdf(sel)}>⬇ Download PDF</Btn>
+            <Btn size="sm" disabled={sharing} onClick={() => shareInvoiceWhatsApp(sel)}>💬 WhatsApp</Btn>
           </div>
         </div>
 
@@ -693,17 +855,39 @@ export default function InvoicesPage({
             GST TAX INVOICE FORMAT 
         ═══════════════════════════════════════════════════════════════════════════ */}
         {invoiceFormat === "gst" && (
-          <div id="invoice-print" className="bg-white text-black p-6 max-w-4xl mx-auto shadow-lg" style={{ fontFamily: "Arial, sans-serif" }}>
-            {/* Header */}
-            <div className="text-center border-b-2 border-black pb-2 mb-4">
-              <h1 className="text-xl font-bold">TAX INVOICE</h1>
-              <p className="text-xs text-gray-600">(Original for Recipient)</p>
+          <div id="invoice-print" className="relative bg-white max-w-4xl mx-auto shadow-lg" style={{ fontFamily: "Inter, Arial, sans-serif", color: DOC.ink }}>
+            <DocWatermark src={riceIcon} />
+            {/* Brand band. Carries the store identity and the one thing the
+                recipient looks for first — what is owed and whether it's paid. */}
+            <div className="doc-band px-6 py-5 flex items-start justify-between" style={{ background: `linear-gradient(135deg, ${DOC.brand}, ${DOC.brandDeep})`, color: "#fff" }}>
+              <div className="min-w-0">
+                <div className="text-xl font-bold leading-tight truncate">{storeInfo.name || "Agri Store"}</div>
+                {storeInfo.address && <div className="text-xs opacity-80 mt-0.5">{storeInfo.address}</div>}
+                <div className="text-xs opacity-80">
+                  {[storeInfo.phone, storeInfo.email].filter(Boolean).join("  ·  ")}
+                </div>
+              </div>
+              <div className="text-right flex-shrink-0 ml-6">
+                <div className="text-lg font-bold tracking-wide">TAX INVOICE</div>
+                <div className="text-[10px] opacity-75">(Original for Recipient)</div>
+                <div className="mt-2 text-2xl font-bold tabular">{fmtCurrency(dTotal)}</div>
+                {(() => {
+                  const st = STATUS_STYLE[sel.status] || STATUS_STYLE.pending;
+                  return (
+                    <span className="doc-status inline-block mt-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wide"
+                      style={{ background: st.bg, color: st.fg }}>
+                      {st.label}
+                    </span>
+                  );
+                })()}
+              </div>
             </div>
-            
+
+            <div className="p-6">
             {/* Seller & Buyer Details */}
             <div className="grid grid-cols-2 gap-4 mb-4 text-xs">
-              <div className="border border-gray-400 p-3">
-                <p className="font-bold text-sm mb-1">SELLER DETAILS</p>
+              <div className="p-3 rounded-lg" style={{ background: DOC.tintB, border: `1px solid ${DOC.line}` }}>
+                <p className="doc-accent font-bold text-sm mb-1">SELLER DETAILS</p>
                 <p className="font-bold">{storeInfo.name}</p>
                 <p>{storeInfo.address || "—"}</p>
                 <p>State: {stateName} | Code: {storeInfo.stateCode || "33"}</p>
@@ -711,8 +895,8 @@ export default function InvoicesPage({
                 {storeInfo.phone && <p>Phone: {storeInfo.phone}</p>}
                 {storeInfo.email && <p>Email: {storeInfo.email}</p>}
               </div>
-              <div className="border border-gray-400 p-3">
-                <p className="font-bold text-sm mb-1">BUYER DETAILS</p>
+              <div className="p-3 rounded-lg" style={{ background: DOC.tintA, border: `1px solid ${DOC.line}` }}>
+                <p className="doc-accent font-bold text-sm mb-1">BUYER DETAILS</p>
                 <p className="font-bold">{cust?.name || sel.customerName || "Cash Customer"}</p>
                 <p>{cust?.address || "—"}</p>
                 <p>State: {stateName} | Code: {storeInfo.stateCode || "33"}</p>
@@ -723,91 +907,89 @@ export default function InvoicesPage({
             </div>
             
             {/* Invoice Details */}
-            <div className="grid grid-cols-4 gap-2 mb-4 text-xs border border-gray-400">
-              <div className="p-2 border-r border-gray-400">
-                <p className="text-gray-600">Invoice No.</p>
-                <p className="font-bold">{sel.id}</p>
-              </div>
-              <div className="p-2 border-r border-gray-400">
-                <p className="text-gray-600">Invoice Date</p>
-                <p className="font-bold">{fmtDate(sel.date?.split(" ")[0] || sel.date)}</p>
-              </div>
-              <div className="p-2 border-r border-gray-400">
-                <p className="text-gray-600">Due Date</p>
-                <p className="font-bold">{sel.status === "paid" ? "Paid" : "On Receipt"}</p>
-              </div>
-              <div className="p-2">
-                <p className="text-gray-600">Reverse Charge</p>
-                <p className="font-bold">No</p>
-              </div>
+            <div className="grid grid-cols-4 mb-4 text-xs rounded-lg overflow-hidden" style={{ border: `1px solid ${DOC.line}` }}>
+              {[
+                ["Invoice No.", sel.id],
+                ["Invoice Date", fmtDate(sel.date?.split(" ")[0] || sel.date)],
+                ["Due Date", sel.status === "paid" ? "Paid" : "On Receipt"],
+                ["Reverse Charge", "No"],
+              ].map(([k, v], i) => (
+                <div key={k} className="p-2" style={{ borderRight: i < 3 ? `1px solid ${DOC.line}` : "none", background: i % 2 ? "#fff" : DOC.tintB }}>
+                  <p className="doc-muted">{k}</p>
+                  <p className="font-bold">{v}</p>
+                </div>
+              ))}
             </div>
             
             {/* Items Table */}
-            <table className="w-full text-xs mb-4 border-collapse border border-gray-400">
+            <table className="w-full text-xs mb-4 border-collapse rounded-lg overflow-hidden" style={{ border: `1px solid ${DOC.line}` }}>
               <thead>
-                <tr className="bg-gray-100">
-                  <th className="border border-gray-400 p-2 text-left">S.No</th>
-                  <th className="border border-gray-400 p-2 text-left">Description</th>
-                  <th className="border border-gray-400 p-2 text-center">HSN</th>
-                  <th className="border border-gray-400 p-2 text-center">Qty</th>
-                  <th className="border border-gray-400 p-2 text-center">Unit</th>
-                  <th className="border border-gray-400 p-2 text-right">Rate</th>
-                  <th className="border border-gray-400 p-2 text-center">Disc%</th>
-                  <th className="border border-gray-400 p-2 text-right">Taxable</th>
-                  <th className="border border-gray-400 p-2 text-center">CGST%</th>
-                  <th className="border border-gray-400 p-2 text-right">CGST</th>
-                  <th className="border border-gray-400 p-2 text-center">SGST%</th>
-                  <th className="border border-gray-400 p-2 text-right">SGST</th>
-                  <th className="border border-gray-400 p-2 text-right">Total</th>
+                {/* Reversed-out header: dividers are translucent white so they
+                    read against the brand band, not the page. */}
+                <tr style={{ background: DOC.brand, color: "#fff" }}>
+                  {["S.No", "Description", "HSN", "Qty", "Unit", "Rate", "Disc%", "Taxable", "CGST%", "CGST", "SGST%", "SGST", "Total"].map((h, i, arr) => (
+                    <th
+                      key={h}
+                      className={`p-2 font-semibold ${["Rate", "Taxable", "CGST", "SGST", "Total"].includes(h) ? "text-right" : ["Description"].includes(h) ? "text-left" : "text-center"}`}
+                      style={{ borderRight: i < arr.length - 1 ? "1px solid rgba(255,255,255,.22)" : "none" }}
+                    >
+                      {h}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
                 {sel.items.map((l, i) => {
-                  const item = items.find(it => String(it.id) === String(l.itemId));
-                  const base = lineBase(l);
-                  const cgstAmt = base * (num(l.cgst) / 100);
-                  const sgstAmt = base * (num(l.sgst) / 100);
+                  const item = items.find((it) => String(it.id) === String(l.itemId));
+                  const base = lineBaseR(l);
+                  const cgstAmt = lineCgst(l);
+                  const sgstAmt = lineSgst(l);
+                  // Zebra striping does the row-tracking work that heavy cell
+                  // borders used to, and survives a black-and-white photocopy
+                  // as a faint grey band.
+                  const cell = { borderTop: `1px solid ${DOC.line}` };
+                  const rowBg = i % 2 ? DOC.tintB : "#fff";
                   return (
-                    <tr key={i}>
-                      <td className="border border-gray-400 p-2 text-center">{i + 1}</td>
-                      <td className="border border-gray-400 p-2">{l.name}</td>
-                      <td className="border border-gray-400 p-2 text-center">{item?.hsnCode || "—"}</td>
-                      <td className="border border-gray-400 p-2 text-center">{l.qty}</td>
-                      <td className="border border-gray-400 p-2 text-center">{item?.unit || "Pcs"}</td>
-                      <td className="border border-gray-400 p-2 text-right">₹{l.price.toFixed(2)}</td>
-                      <td className="border border-gray-400 p-2 text-center">{l.discount}%</td>
-                      <td className="border border-gray-400 p-2 text-right">₹{base.toFixed(2)}</td>
-                      <td className="border border-gray-400 p-2 text-center">{l.cgst}%</td>
-                      <td className="border border-gray-400 p-2 text-right">₹{cgstAmt.toFixed(2)}</td>
-                      <td className="border border-gray-400 p-2 text-center">{l.sgst}%</td>
-                      <td className="border border-gray-400 p-2 text-right">₹{sgstAmt.toFixed(2)}</td>
-                      <td className="border border-gray-400 p-2 text-right font-bold">₹{(base + cgstAmt + sgstAmt).toFixed(2)}</td>
+                    <tr key={i} style={{ background: rowBg }}>
+                      <td className="p-2 text-center" style={cell}>{i + 1}</td>
+                      <td className="p-2 font-medium" style={cell}>{l.name}</td>
+                      <td className="doc-muted p-2 text-center" style={cell}>{item?.hsnCode || "—"}</td>
+                      <td className="p-2 text-center" style={cell}>{l.qty}</td>
+                      <td className="doc-muted p-2 text-center" style={cell}>{item?.unit || "Pcs"}</td>
+                      <td className="p-2 text-right tabular" style={cell}>₹{num(l.price).toFixed(2)}</td>
+                      <td className="doc-muted p-2 text-center" style={cell}>{l.discount}%</td>
+                      <td className="p-2 text-right tabular" style={cell}>₹{base.toFixed(2)}</td>
+                      <td className="doc-muted p-2 text-center" style={cell}>{l.cgst}%</td>
+                      <td className="p-2 text-right tabular" style={cell}>₹{cgstAmt.toFixed(2)}</td>
+                      <td className="doc-muted p-2 text-center" style={cell}>{l.sgst}%</td>
+                      <td className="p-2 text-right tabular" style={cell}>₹{sgstAmt.toFixed(2)}</td>
+                      <td className="p-2 text-right font-bold tabular" style={cell}>₹{lineTotalR(l).toFixed(2)}</td>
                     </tr>
                   );
                 })}
               </tbody>
-              <tfoot className="bg-gray-50">
-                <tr>
-                  <td colSpan="7" className="border border-gray-400 p-2 text-right font-bold">Total</td>
-                  <td className="border border-gray-400 p-2 text-right font-bold">₹{dSubtotal.toFixed(2)}</td>
-                  <td className="border border-gray-400 p-2"></td>
-                  <td className="border border-gray-400 p-2 text-right font-bold">₹{dCgstTotal.toFixed(2)}</td>
-                  <td className="border border-gray-400 p-2"></td>
-                  <td className="border border-gray-400 p-2 text-right font-bold">₹{dSgstTotal.toFixed(2)}</td>
-                  <td className="border border-gray-400 p-2 text-right font-bold">₹{dTotal.toFixed(2)}</td>
+              <tfoot>
+                <tr style={{ background: DOC.tintA, color: DOC.accentInk }}>
+                  <td colSpan="7" className="p-2 text-right font-bold" style={{ borderTop: `2px solid ${DOC.brand}` }}>Total</td>
+                  <td className="p-2 text-right font-bold tabular" style={{ borderTop: `2px solid ${DOC.brand}` }}>₹{dSubtotal.toFixed(2)}</td>
+                  <td className="p-2" style={{ borderTop: `2px solid ${DOC.brand}` }}></td>
+                  <td className="p-2 text-right font-bold tabular" style={{ borderTop: `2px solid ${DOC.brand}` }}>₹{dCgstTotal.toFixed(2)}</td>
+                  <td className="p-2" style={{ borderTop: `2px solid ${DOC.brand}` }}></td>
+                  <td className="p-2 text-right font-bold tabular" style={{ borderTop: `2px solid ${DOC.brand}` }}>₹{dSgstTotal.toFixed(2)}</td>
+                  <td className="p-2 text-right font-bold tabular" style={{ borderTop: `2px solid ${DOC.brand}` }}>₹{dTotal.toFixed(2)}</td>
                 </tr>
               </tfoot>
             </table>
             
             {/* Amount in Words */}
-            <div className="border border-gray-400 p-3 mb-4">
-              <p className="text-xs"><strong>Amount in Words:</strong> {amountInWords(dTotal)}</p>
+            <div className="p-3 mb-4 rounded-lg" style={{ background: DOC.tintA, borderLeft: `4px solid ${DOC.brand}` }}>
+              <p className="text-xs"><strong className="doc-accent">Amount in Words:</strong> {amountInWords(dTotal)}</p>
             </div>
             
             {/* Bank Details & Terms */}
             <div className="grid grid-cols-2 gap-4 mb-4 text-xs">
-              <div className="border border-gray-400 p-3">
-                <p className="font-bold mb-1">BANK DETAILS</p>
+              <div className="p-3 rounded-lg" style={{ background: DOC.tintB, border: `1px solid ${DOC.line}` }}>
+                <p className="doc-accent font-bold mb-1">BANK DETAILS</p>
                 {storeInfo.bankName && <p>Bank: {storeInfo.bankName}</p>}
                 {storeInfo.bankAccount && <p>A/C No: {storeInfo.bankAccount}</p>}
                 {storeInfo.ifscCode && <p>IFSC: {storeInfo.ifscCode}</p>}
@@ -815,8 +997,8 @@ export default function InvoicesPage({
                 {storeInfo.upiId && <p>UPI: {storeInfo.upiId}</p>}
                 {!storeInfo.bankName && <p className="text-gray-500 italic">Bank details not configured</p>}
               </div>
-              <div className="border border-gray-400 p-3">
-                <p className="font-bold mb-1">TERMS & CONDITIONS</p>
+              <div className="p-3 rounded-lg" style={{ background: DOC.tintB, border: `1px solid ${DOC.line}` }}>
+                <p className="doc-accent font-bold mb-1">TERMS & CONDITIONS</p>
                 <p className="text-xs">1. Goods once sold will not be taken back.</p>
                 <p className="text-xs">2. Interest @18% p.a. on overdue payments.</p>
                 <p className="text-xs">3. Subject to local jurisdiction.</p>
@@ -828,12 +1010,12 @@ export default function InvoicesPage({
             <div className="flex justify-between items-end mt-8">
               <div className="text-xs">
                 <p className="mb-8">Customer Signature</p>
-                <p className="border-t border-gray-400 pt-1">_______________________</p>
+                <p className="pt-1" style={{ borderTop: `1px solid ${DOC.line}` }}>&nbsp;</p>
               </div>
               <div className="text-xs text-right">
                 <p className="font-bold">{storeInfo.name}</p>
                 <p className="mb-6">Authorized Signatory</p>
-                <p className="border-t border-gray-400 pt-1">_______________________</p>
+                <p className="pt-1" style={{ borderTop: `1px solid ${DOC.line}` }}>&nbsp;</p>
               </div>
             </div>
             
@@ -861,7 +1043,7 @@ export default function InvoicesPage({
                 <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">💳 Payment History</p>
                 <div className="rounded-xl border border-gray-300 overflow-hidden bg-white">
                   <table className="w-full text-xs">
-                    <thead><tr className="bg-gray-100">{["Date", "Method", "Amount", "Note"].map((h) => <th key={h} className="text-left px-3 py-2 text-gray-600">{h}</th>)}</tr></thead>
+                    <thead><tr style={{ background: DOC.brand, color: "#fff" }}>{["Date", "Method", "Amount", "Note"].map((h) => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
                     <tbody className="divide-y divide-gray-200">
                       {(sel.payments || []).map((p, i) => (
                         <tr key={i}>
@@ -896,10 +1078,11 @@ export default function InvoicesPage({
                   </div>
                 ))}
               </div>
-              <div className="mt-2 text-xs text-gray-500">
+              <div className="doc-muted mt-2 text-xs">
                 {sel.items.filter(l => l.delivered).length} of {sel.items.length} items delivered
               </div>
             </div>
+            </div>{/* /p-6 content, opened under the brand band */}
           </div>
         )}
 
@@ -907,12 +1090,15 @@ export default function InvoicesPage({
             SIMPLE INVOICE FORMAT (Original)
         ═══════════════════════════════════════════════════════════════════════════ */}
         {invoiceFormat === "simple" && (
-        <div id="invoice-print" className="card p-8 max-w-3xl">
-          <div className="flex items-start justify-between mb-6 pb-6 border-b border-emerald-800/30">
+        <div id="invoice-print" className="card p-8 max-w-3xl relative">
+          <DocWatermark src={riceIcon} />
+          {/* doc-* markers are inert on screen (the card follows the app theme)
+              and are what the print stylesheet paints the brand onto. */}
+          <div className="doc-band flex items-start justify-between mb-6 pb-6 border-b border-emerald-800/30">
             <div>
               <div className="flex items-center gap-2 mb-2">
                 <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-white/95 shadow-md p-1"><img src={riceIcon} alt="" className="w-full h-full object-contain" /></div>
-                <span className="font-bold text-xl text-emerald-100">{storeInfo.name}</span>
+                <span className="doc-accent font-bold text-xl text-emerald-100">{storeInfo.name || "Agri Store"}</span>
               </div>
               {storeInfo.address && <p className="text-sm text-emerald-500/50">📍 {storeInfo.address}</p>}
               {storeInfo.phone && <p className="text-sm text-emerald-500/50">📞 {storeInfo.phone}</p>}
@@ -926,14 +1112,14 @@ export default function InvoicesPage({
               )}
             </div>
             <div className="text-right">
-              <p className="text-2xl font-bold text-emerald-100">INVOICE</p>
+              <p className="doc-accent text-2xl font-bold text-emerald-100">INVOICE</p>
               <p className="text-sm text-emerald-500/50 font-mono mt-1">#{sel.id}</p>
               <p className="text-sm text-emerald-500/50">Date: {fmtDateTime(sel.date)}</p>
               <div className="mt-2"><Badge color={sel.status === "paid" ? "green" : sel.status === "partial" ? "yellow" : "red"}>{sel.status}</Badge></div>
             </div>
           </div>
           <div className="mb-6 p-4 rounded-xl border border-emerald-700/20" style={{ background: "linear-gradient(135deg,rgba(16,185,129,.05),rgba(99,102,241,.03))" }}>
-            <p className="text-xs font-bold text-emerald-500/50 uppercase tracking-wide mb-2">Bill To</p>
+            <p className="doc-accent text-xs font-bold text-emerald-500/50 uppercase tracking-wide mb-2">Bill To</p>
             <p className="font-bold text-emerald-100">{cust?.name || sel.customerName || "Unknown"}</p>
             {cust?.address && <p className="text-sm text-emerald-400/70">{cust.address}</p>}
             {cust?.phone && <p className="text-sm text-emerald-400/70">📞 {cust.phone}</p>}
@@ -945,15 +1131,15 @@ export default function InvoicesPage({
             </thead>
             <tbody className="divide-y divide-emerald-800/30">
               {sel.items.map((l, i) => {
-                const base = lineBase(l);
-                const cgstAmt = base * (num(l.cgst) / 100); const sgstAmt = base * (num(l.sgst) / 100);
+                const base = lineBaseR(l);
+                const cgstAmt = lineCgst(l); const sgstAmt = lineSgst(l);
                 return (
                   <tr key={i}>
                     <td className="px-3 py-3">{l.name}</td><td className="px-3 py-3">{l.qty}</td>
                     <td className="px-3 py-3">{fmtCurrency(l.price)}</td><td className="px-3 py-3">{l.discount}%</td>
                     <td className="px-3 py-3 text-xs">{l.cgst}%<br /><span className="text-emerald-500/50">{fmtCurrency(cgstAmt)}</span></td>
                     <td className="px-3 py-3 text-xs">{l.sgst}%<br /><span className="text-emerald-500/50">{fmtCurrency(sgstAmt)}</span></td>
-                    <td className="px-3 py-3 font-bold">{fmtCurrency(base + cgstAmt + sgstAmt)}</td>
+                    <td className="px-3 py-3 font-bold">{fmtCurrency(lineTotalR(l))}</td>
                     <td className="px-3 py-3 no-print">
                       <button onClick={() => { const updatedItems = sel.items.map((item, idx) => idx === i ? { ...item, delivered: !item.delivered } : item); setInvoices((prev) => prev.map((inv) => inv.id === sel.id ? { ...inv, items: updatedItems } : inv)); }}
                         className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${l.delivered ? "bg-emerald-600/20 text-emerald-400 border border-emerald-600/30" : "bg-amber-900/20 text-amber-400 border border-amber-700/30"}`}>
@@ -1225,7 +1411,13 @@ export default function InvoicesPage({
               const overdue = isOverdue(inv);
               const daysPast = overdue ? daysSinceInvoice(inv.date) : 0;
               return (
-                <tr key={inv.id} className={`transition-colors ${overdue ? "bg-purple-900/20 hover:bg-purple-900/30" : "hover:bg-emerald-800/20"}`}>
+                // Row opens the invoice; the Actions cell stops the click so
+                // its own buttons still work.
+                <tr key={inv.id} role="button" tabIndex={0}
+                  onClick={() => setInvoiceState((st) => ({ ...st, view: "detail", selected: inv }))}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setInvoiceState((st) => ({ ...st, view: "detail", selected: inv })); } }}
+                  aria-label={`Open invoice ${inv.id}`}
+                  className={`transition-colors cursor-pointer ${overdue ? "bg-purple-900/20 hover:bg-purple-900/30" : "hover:bg-emerald-800/20"}`}>
                   <td className="px-4 py-3">
                     <span className="font-mono font-bold text-emerald-400">{inv.id}</span>
                     {overdue && <p className="text-xs font-bold text-purple-400 mt-0.5">💰 {daysPast}d overdue</p>}
@@ -1242,15 +1434,17 @@ export default function InvoicesPage({
                       {(() => { const total = inv.items.length; const delivered = inv.items.filter((l) => l.delivered).length; return delivered === total && total > 0 ? <Badge color="green">📦 Delivered</Badge> : delivered > 0 ? <Badge color="yellow">📦 Partial</Badge> : <Badge color="red">📦 Pending</Badge>; })()}
                     </div>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                     <div className="flex gap-1.5 flex-wrap">
                       <Btn size="sm" variant="secondary" onClick={() => setInvoiceState((s) => ({ ...s, view: "detail", selected: inv }))}>View</Btn>
+                      <Btn size="sm" variant="outline" disabled={sharing} title="Download PDF" aria-label={`Download PDF for invoice ${inv.id}`} onClick={() => rowDocAction(inv, "pdf")}>⬇</Btn>
+                      <Btn size="sm" variant="outline" disabled={sharing} title="Share on WhatsApp" aria-label={`Share invoice ${inv.id} on WhatsApp`} onClick={() => rowDocAction(inv, "whatsapp")}>💬</Btn>
                       {balance > 0 && <Btn size="sm" variant="outline" onClick={() => setPayModal(inv)}>💵 Pay</Btn>}
                       {inv.items.length > 0 && inv.items.some((l) => !l.delivered) && (
                         <Btn size="sm" variant="outline" onClick={() => setDeliveryModal(inv)}>🚚 Deliver</Btn>
                       )}
-                      {canEdit && <Btn size="sm" variant="outline" onClick={() => openEditInv(inv)}>✏️ Edit</Btn>}
-                      {canEdit && <button onClick={() => setDeleteConfirm(inv)} aria-label="Delete invoice" className="inline-flex items-center justify-center px-2.5 py-1.5 text-xs font-semibold rounded-xl text-red-400 border border-red-800/30 hover:bg-red-900/30 transition-colors"><Icon name="trash" size={14} /></button>}
+                      {canEditInvoice && <Btn size="sm" variant="outline" onClick={() => openEditInv(inv)}>✏️ Edit</Btn>}
+                      {canDelete && <button onClick={() => setDeleteConfirm(inv)} aria-label="Delete invoice" className="inline-flex items-center justify-center px-2.5 py-1.5 text-xs font-semibold rounded-xl text-red-400 border border-red-800/30 hover:bg-red-900/30 transition-colors"><Icon name="trash" size={14} /></button>}
                     </div>
                   </td>
                 </tr>
