@@ -7,7 +7,7 @@ import {
   num, round2, fmtCurrency,
   lineBase, lineTax, lineTotal, lineCost, invoiceCOGS,
   gstRate, splitInclusive, exclusiveFromInclusive, inclusiveFromExclusive,
-  lineBaseR, lineCgst, lineSgst, lineTotalR, documentTotals, gstSummary,
+  lineBaseR, lineCgst, lineSgst, lineTotalR, documentTotals, documentFigures, gstSummary,
 } from '../utils/helpers';
 
 describe('num (numeric coercion guard)', () => {
@@ -183,9 +183,9 @@ describe('printed document must foot', () => {
   });
 
   it('handles missing items and zero-GST lines without NaN', () => {
-    expect(documentTotals()).toEqual({ subtotal: 0, cgst: 0, sgst: 0, totalTax: 0, total: 0 });
+    expect(documentTotals()).toEqual({ subtotal: 0, cgst: 0, sgst: 0, totalTax: 0, total: 0, payable: 0, roundOff: 0 });
     const t = documentTotals([{ qty: 2, price: 50 }]);
-    expect(t).toEqual({ subtotal: 100, cgst: 0, sgst: 0, totalTax: 0, total: 100 });
+    expect(t).toEqual({ subtotal: 100, cgst: 0, sgst: 0, totalTax: 0, total: 100, payable: 100, roundOff: 0 });
   });
 });
 
@@ -244,6 +244,75 @@ describe('gstSummary (GST-wise sales)', () => {
     expect(gstSummary()).toEqual({ rows: [], totals: { taxable: 0, cgst: 0, sgst: 0, tax: 0, total: 0, invoices: 0 } });
     expect(gstSummary([{ id: 'x' }]).rows).toEqual([]);
     expect(gstSummary([{ items: [{}] }]).rows[0].rate).toBe(0);
+  });
+});
+
+describe('round-off to the nearest rupee', () => {
+  const at = (total) => documentTotals([{ qty: 1, price: total, discount: 0 }]);
+
+  it('rounds the payable DOWN below half a rupee', () => {
+    expect(at(117.49).payable).toBe(117);
+    expect(at(117.49).roundOff).toBe(-0.49);
+  });
+
+  it('rounds the payable UP from half a rupee', () => {
+    expect(at(117.5).payable).toBe(118);
+    expect(at(117.5).roundOff).toBe(0.5);
+  });
+
+  it('leaves a whole-rupee total untouched', () => {
+    expect(at(1298).payable).toBe(1298);
+    expect(at(1298).roundOff).toBe(0);
+  });
+
+  it('never alters the tax — GSTR-1 figures must survive intact', () => {
+    const items = [{ qty: 3, price: 33.33, discount: 0, cgst: 9, sgst: 9 }];
+    const t = documentTotals(items);
+    // Payable moved, tax did not.
+    expect(t.payable).not.toBe(t.total);
+    expect(t.cgst).toBe(round2(lineCgst(items[0])));
+    expect(t.sgst).toBe(round2(lineSgst(items[0])));
+    expect(t.totalTax).toBe(round2(t.cgst + t.sgst));
+  });
+
+  it('payable = total + roundOff, exactly', () => {
+    for (const p of [0.01, 0.49, 0.5, 0.99, 117.99, 1500.01, 9999.5]) {
+      const t = at(p);
+      expect(round2(t.total + t.roundOff)).toBe(t.payable);
+      expect(Math.abs(t.roundOff)).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  it('rounds to nearest, so it does not drift one way over many documents', () => {
+    // 100 totals spread evenly across the paise range: the adjustments should
+    // very nearly cancel rather than accumulating against the shop.
+    let net = 0;
+    for (let i = 0; i < 100; i++) net += at(100 + i / 100).roundOff;
+    expect(Math.abs(net)).toBeLessThan(1);
+  });
+});
+
+describe('documentFigures (saved documents)', () => {
+  const items = [{ qty: 1, price: 117.99, discount: 0 }];
+
+  it('uses the stored round-off for newer records', () => {
+    const f = documentFigures({ items, total: 118, roundOff: 0.01 });
+    expect(f.payable).toBe(118);
+    expect(f.roundOff).toBe(0.01);
+    expect(f.legacy).toBe(false);
+  });
+
+  it('leaves pre-round-off records exactly as they were settled', () => {
+    // No roundOff field: the stored total stands, and no adjustment is shown.
+    const f = documentFigures({ items, total: 117.99 });
+    expect(f.payable).toBe(117.99);
+    expect(f.roundOff).toBe(0);
+    expect(f.legacy).toBe(true);
+  });
+
+  it('survives a malformed document without throwing', () => {
+    expect(documentFigures({}).payable).toBe(0);
+    expect(documentFigures().roundOff).toBe(0);
   });
 });
 

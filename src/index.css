@@ -99,3 +99,16 @@ input, select, textarea, table, .tabular {
   position: relative;
   z-index: 1;
 }
+
+/* ── Search clear button ──────────────────────────────────────────────────────
+   Chromium draws ::-webkit-search-cancel-button itself, in its own accent
+   colour — a blue ✕ that ignores the theme on all fourteen palettes. It can't
+   be recoloured, only replaced, so the native one is removed here and the
+   search field renders its own button (see GlobalSearch) which inherits the
+   theme like everything else. */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}

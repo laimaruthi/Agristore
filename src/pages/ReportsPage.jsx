@@ -4,6 +4,8 @@
 import { useState, useMemo } from "react";
 import * as XLSX from "xlsx";
 import { Badge, Btn, useToast } from "../components/UIComponents";
+import GstPeriodFilter from "../components/GstPeriodFilter";
+import { useGstPeriod } from "../hooks/useGstPeriod";
 import { fmtCurrency, today, num, lineBase, invoiceCOGS, gstSummary, exportCSV } from "../utils/helpers";
 
 const getDatePart = (s) => (s ? String(s).split(" ")[0].split("T")[0] : "");
@@ -69,13 +71,16 @@ export default function ReportsPage({ invoices = [], purchases = [], customers =
   const margin = salesTaxable > 0 ? (netProfit / salesTaxable) * 100 : 0;
 
   // GST-wise sales: one row per rate slab, the shape a GST return wants.
-  const gst = useMemo(() => gstSummary(filteredInv), [filteredInv]);
+  // Its own period, independent of the page filter — returns are filed per
+  // calendar month, and the page filter can only offer the current one.
+  const gstPeriod = useGstPeriod("month");
+  const gst = useMemo(() => gstSummary(gstPeriod.filter(invoices)), [gstPeriod, invoices]);
 
   const exportGstCsv = () => {
     if (gst.rows.length === 0) { showToast("No sales in this period", "warning"); return; }
     const t = gst.totals;
     exportCSV(
-      `gst-sales-${rangeLabel.replace(/[^\w-]+/g, "_")}.csv`,
+      `gst-sales-${gstPeriod.slug}.csv`,
       ["GST Rate", "Line Items", "Taxable Value", "CGST", "SGST", "Total Tax", "Invoice Value"],
       [
         ...gst.rows.map((r) => [`${r.rate}%`, r.lines, r.taxable.toFixed(2), r.cgst.toFixed(2),
@@ -348,12 +353,17 @@ export default function ReportsPage({ invoices = [], purchases = [], customers =
       <Card title="GST-wise Sales">
         <div className="flex items-center justify-between mb-3 -mt-1">
           <p className="text-xs t-muted">
-            Sales grouped by GST rate for {rangeLabel} — the breakdown a GST return asks for.
+            Sales grouped by GST rate for <strong className="t-secondary">{gstPeriod.label}</strong> — the breakdown a GST return asks for.
           </p>
           <Btn size="sm" variant="outline" onClick={exportGstCsv}>⬇ Export CSV</Btn>
         </div>
+        <div className="mb-4">
+          <GstPeriodFilter period={gstPeriod} idPrefix="reports-gst" />
+        </div>
         {gst.rows.length === 0 ? (
-          <div className="t-muted text-sm py-4">No sales in this period.</div>
+          <div className="t-muted text-sm py-4">
+            {gstPeriod.incomplete ? "Choose a start and end date." : `No sales in ${gstPeriod.label}.`}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
