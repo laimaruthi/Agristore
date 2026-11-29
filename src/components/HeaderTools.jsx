@@ -23,7 +23,12 @@ export function QuickCreateMenu({ user, setPage, onNewInvoice }) {
   // Staff can raise invoices and add customers/items; the restricted pages
   // aren't offered here any more than they are in the sidebar.
   const actions = [
-    { id: "invoices", label: "New Invoice", icon: "invoice", run: onNewInvoice },
+    // Split B2C / B2B, matching the two buttons on the Invoices page. The
+    // distinction decides the numbering series and whether a buyer GSTIN is
+    // demanded, so it has to be chosen up front rather than discovered after
+    // the line items are in.
+    { id: "invoice-b2c", label: "New B2C Invoice", icon: "invoice", run: () => onNewInvoice(false) },
+    { id: "invoice-b2b", label: "New B2B Invoice", icon: "store", run: () => onNewInvoice(true) },
     { id: "items", label: "New Item", icon: "package", run: () => setPage("items") },
     { id: "customers", label: "New Customer", icon: "users", run: () => setPage("customers") },
     ...(can(user, "purchases")
@@ -165,6 +170,12 @@ export function GlobalSearch({ customers, items, invoices, setPage, setSearchPre
 
   return (
     <div className="relative flex-1 max-w-xs hidden md:block" ref={rootRef}>
+      {/* Placeholder copy is sized to the field. The old text needed 238px
+          in a box that offers 159, so it was clipped mid-word ("Search
+          customers, items"). With a magnifier now sitting in the field the
+          word "Search" is redundant; the space is better spent saying WHAT
+          is searchable. The full list stays in the aria-label, which has no
+          width limit. */}
       <input
         ref={triggerRef}
         type="search"
@@ -177,11 +188,21 @@ export function GlobalSearch({ customers, items, invoices, setPage, setSearchPre
           if (e.key === "Enter" && results[0]) { e.preventDefault(); pick(results[0]); }
           if (e.key === "ArrowDown") menuArrowKeys(panelRef)(e);
         }}
-        placeholder="Search customers, items, invoices…"
+        placeholder="Customers, items…"
         aria-label="Search customers, items and invoices"
         aria-expanded={open && q.trim().length >= 2}
-        className="w-full border t-border rounded-xl pl-3 pr-8 py-2 text-sm"
+        className="w-full border t-border rounded-xl pl-9 pr-8 py-2 text-sm"
       />
+      {/* Leading magnifier. Decorative only — the input already carries an
+          aria-label, so announcing the icon too would just repeat it. It sits
+          behind the field (pointer-events-none) so clicking it still focuses
+          the input rather than swallowing the click. */}
+      <span
+        className="absolute left-3 top-1/2 -translate-y-1/2 t-muted opacity-60 pointer-events-none"
+        aria-hidden="true"
+      >
+        <Icon name="search" size={15} />
+      </span>
       {/* Our own clear button. The native one is hidden in index.css because
           Chromium paints it blue regardless of theme. */}
       {q && (

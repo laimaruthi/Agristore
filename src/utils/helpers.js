@@ -107,6 +107,43 @@ export const splitInclusive = (inclusive, cgstPct, sgstPct) => {
   return { base: round2(total - cgst - sgst), cgst, sgst, tax: round2(cgst + sgst), total };
 };
 
+// ── GSTIN ────────────────────────────────────────────────────────────────────
+// A GSTIN is 15 characters: 2-digit state code, the supplier's 10-character
+// PAN, a 1-digit entity number, the literal "Z", and a checksum character.
+//
+// Worth validating rather than accepting free text: a wrong GSTIN on a B2B
+// invoice means the buyer cannot claim input tax credit against it, and the
+// mistake only surfaces at filing time, weeks later.
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
+export const normalizeGstin = (v) => String(v || "").toUpperCase().replace(/\s+/g, "");
+
+/**
+ * Whether the number LOOKS right. Used to warn, never to block — a format
+ * check must not stop a sale at the counter, and the pattern can lag changes
+ * to how numbers are issued.
+ */
+export const isValidGstin = (v) => GSTIN_RE.test(normalizeGstin(v));
+
+/** Whether a GSTIN was entered at all. This is what gets enforced. */
+export const hasGstin = (v) => normalizeGstin(v).length > 0;
+
+/** The 2-digit state code a GSTIN starts with, or "" if it isn't usable. */
+export const gstinStateCode = (v) => {
+  const g = normalizeGstin(v);
+  return /^[0-9]{2}/.test(g) ? g.slice(0, 2) : "";
+};
+
+/**
+ * B2B means the buyer is GST-registered. It matters beyond labelling: GSTR-1
+ * reports B2B sales invoice by invoice, and B2C only in aggregate.
+ *
+ * Keyed on a GSTIN being PRESENT rather than well-formed: the shop decides
+ * the sale is B2B by recording a number, and a typo should not silently
+ * reclassify an invoice as retail.
+ */
+export const isB2B = (invoice) => hasGstin(invoice?.buyerGstin);
+
 // ── GST-wise sales summary (GSTR-1 style) ────────────────────────────────────
 // Groups every sold line by its GST rate slab, which is how GST returns are
 // filed: one row per rate, carrying taxable value and the CGST/SGST split.
@@ -156,6 +193,55 @@ export const gstSummary = (invoices = []) => {
     invoices: (invoices || []).length,
   };
   return { rows, totals };
+};
+
+// ── B2B sales, invoice-wise ──────────────────────────────────────────────────
+// GSTR-1 reports B2B supplies ONE ROW PER INVOICE — buyer GSTIN, invoice
+// number, date, taxable value and the tax split — whereas B2C is reported
+// only in aggregate. That is why this is a different shape from gstSummary()
+// rather than another slice of it.
+export const b2bSalesRows = (invoices = [], customers = []) => {
+  const byId = new Map((customers || []).map((c) => [String(c?.id), c]));
+
+  const rows = (invoices || [])
+    .filter(isB2B)
+    .map((inv) => {
+      const f = documentFigures(inv);
+      const cust = byId.get(String(inv?.customerId));
+      // The rate slabs present on the invoice, e.g. "18%" or "5%, 18%".
+      const slabs = [...new Set((inv?.items || []).map((l) => round2(num(l.cgst) + num(l.sgst))))]
+        .sort((a, b) => a - b);
+      return {
+        id: inv?.id,
+        date: inv?.date,
+        customer: cust?.name || inv?.customerName || "—",
+        gstin: normalizeGstin(inv?.buyerGstin),
+        gstinLooksValid: isValidGstin(inv?.buyerGstin),
+        slabs,
+        taxable: f.subtotal,
+        cgst: f.cgst,
+        sgst: f.sgst,
+        tax: f.totalTax,
+        total: f.payable,
+      };
+    })
+    .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+
+  const sum = (k) => round2(rows.reduce((t, r) => t + r[k], 0));
+  return {
+    rows,
+    totals: {
+      invoices: rows.length,
+      taxable: sum("taxable"),
+      cgst: sum("cgst"),
+      sgst: sum("sgst"),
+      tax: sum("tax"),
+      total: sum("total"),
+      // Worth surfacing: a malformed GSTIN still files, but the buyer's input
+      // tax credit will be rejected against it.
+      suspect: rows.filter((r) => !r.gstinLooksValid).length,
+    },
+  };
 };
 
 // Cost of goods sold for a whole invoice. Prefers the cost frozen on each line
@@ -215,13 +301,24 @@ export const generateUUID = () => {
 
 // Sequential Invoice ID (INV-001, INV-002, etc.). Uses reduce so it scales past
 // ~100k items where Math.max(...spread) would blow the call stack.
-export const newInvId = (inv) => {
-  const max = inv.reduce((m, i) => {
-    const match = i.id && i.id.match(/INV-(\d+)/);
+/**
+ * Next invoice number.
+ *
+ * B2B and retail run SEPARATE series — "B2B-INV-001" and "INV-001" — which
+ * GST permits and which keeps each series unbroken.
+ *
+ * Anchored at the START only: that stops "B2B-INV-007" being counted as retail
+ * number 7, while still recognising a suffixed legacy id like "INV-001-abc" so
+ * a number already in use is never reissued.
+ */
+export const newInvId = (inv, { b2b = false } = {}) => {
+  const re = b2b ? /^B2B-INV-(\d+)/ : /^INV-(\d+)/;
+  const max = (inv || []).reduce((m, i) => {
+    const match = String(i?.id || "").match(re);
     const n = match ? parseInt(match[1], 10) : 0;
     return n > m ? n : m;
   }, 0);
-  return `INV-${String(max + 1).padStart(3, "0")}`;
+  return `${b2b ? "B2B-INV" : "INV"}-${String(max + 1).padStart(3, "0")}`;
 };
 
 // UUID-based Purchase ID

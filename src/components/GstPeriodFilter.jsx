@@ -3,8 +3,10 @@
 // GST return is filed per calendar month — that is the question this panel
 // exists to answer.
 
-export default function GstPeriodFilter({ period, idPrefix = "gst" }) {
-  const { mode, setMode, month, setMonth, from, setFrom, to, setTo, incomplete } = period;
+// showSupply=false for a panel that is B2B by definition — offering a B2C
+// toggle there would only be a way to make it show nothing.
+export default function GstPeriodFilter({ period, idPrefix = "gst", showSupply = true }) {
+  const { mode, setMode, month, setMonth, from, setFrom, to, setTo, supply, setSupply, incomplete } = period;
 
   const tab = (m, label) => (
     <button
@@ -41,6 +43,20 @@ export default function GstPeriodFilter({ period, idPrefix = "gst" }) {
             aria-label="Reporting month"
           />
         </label>
+      )}
+
+      {/* Supply type sits alongside the period: the two together are what a
+          GSTR-1 line actually needs. */}
+      {showSupply && (
+      <div className="flex gap-1.5" role="group" aria-label="Supply type">
+        {[["all", "All"], ["b2b", "B2B"], ["b2c", "B2C"]].map(([k, l]) => (
+          <button key={k} type="button" onClick={() => setSupply(k)} aria-pressed={supply === k}
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              supply === k ? "bg-blue-600 text-white" : "bg-emerald-900/30 text-emerald-400 hover:opacity-80"}`}>
+            {l}
+          </button>
+        ))}
+      </div>
       )}
 
       {mode === "custom" && (

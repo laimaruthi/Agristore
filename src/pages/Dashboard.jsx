@@ -9,6 +9,7 @@ import { useGstPeriod } from '../hooks/useGstPeriod';
 import { ExpiringBatchesPanel } from '../components/BatchComponents';
 import { 
   gstSummary,
+  b2bSalesRows,
   fmtCurrency, 
   fmtDate, 
   today, 
@@ -211,6 +212,12 @@ export function Dashboard({
   const gstPeriod = useGstPeriod("month");
   const gstRows = useMemo(() => gstSummary(gstPeriod.filter(invoices)), [gstPeriod, invoices]);
 
+  // B2B sales over the same period as the GST panel it sits under.
+  const b2b = useMemo(
+    () => b2bSalesRows(gstPeriod.filter(invoices), customers),
+    [gstPeriod, invoices, customers]
+  );
+
   // Profit = taxable sales − cost of goods SOLD (not stock purchased), so it
   // doesn't swing with stock-up / sell-down months. COGS uses the cost frozen
   // on each invoice line, falling back to the item's current purchase price.
@@ -410,7 +417,7 @@ export function Dashboard({
             {gstPeriod.incomplete ? "Choose a start and end date" : `No sales in ${gstPeriod.label}`}
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto scroll-rows">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-emerald-500/50 uppercase border-b border-emerald-700/30">
@@ -443,6 +450,72 @@ export function Dashboard({
               </tfoot>
             </table>
           </div>
+        )}
+      </div>
+      )}
+
+      {showFinancials && (
+      <div className="card p-5">
+        <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
+          <div>
+            <h2 className="font-bold text-emerald-200">🏢 B2B Sales</h2>
+            <p className="text-xs text-emerald-500/50 mt-0.5">
+              Registered buyers · {gstPeriod.label} — filed invoice-wise in GSTR-1
+            </p>
+          </div>
+          <div className="text-right">
+            <div className="text-2xl font-bold text-emerald-100 tabular">{fmtCurrency(b2b.totals.total)}</div>
+            <div className="text-xs text-emerald-500/50">{b2b.totals.invoices} invoice{b2b.totals.invoices === 1 ? "" : "s"}</div>
+          </div>
+        </div>
+        {b2b.rows.length === 0 ? (
+          <div className="text-center text-emerald-500/50 text-sm py-6">🏢<br />No B2B sales in {gstPeriod.label}</div>
+        ) : (
+          <>
+            <div className="grid grid-cols-4 gap-4 mb-4">
+              {[
+                ["Taxable", b2b.totals.taxable],
+                ["CGST", b2b.totals.cgst],
+                ["SGST", b2b.totals.sgst],
+                ["Total Tax", b2b.totals.tax],
+              ].map(([label, value]) => (
+                <div key={label} className="card p-3 text-center">
+                  <div className="text-lg font-bold text-emerald-100 tabular">{fmtCurrency(value)}</div>
+                  <div className="text-xs text-emerald-500/50 mt-0.5">{label}</div>
+                </div>
+              ))}
+            </div>
+            {b2b.totals.suspect > 0 && (
+              <p className="text-xs text-amber-400 mb-2">
+                ⚠ {b2b.totals.suspect} with a GSTIN that doesn't look valid — check before filing.
+              </p>
+            )}
+            {/* The newest few; Reports carries the full invoice-wise table. */}
+            <div className="overflow-x-auto scroll-rows">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-xs text-emerald-500/50 uppercase border-b border-emerald-700/30">
+                    <th className="text-left py-2">Invoice</th>
+                    <th className="text-left">GSTIN</th>
+                    <th className="text-right">Taxable</th>
+                    <th className="text-right">Tax</th>
+                    <th className="text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {b2b.rows.slice(-5).reverse().map((r) => (
+                    <tr key={r.id} className="border-b border-emerald-700/20">
+                      <td className="py-2 font-mono text-emerald-300">{r.id}</td>
+                      <td className="tabular text-emerald-500/70">{r.gstin}{!r.gstinLooksValid && <span className="ml-1 text-amber-400">⚠</span>}</td>
+                      <td className="text-right text-emerald-300 tabular">{fmtCurrency(r.taxable)}</td>
+                      <td className="text-right text-emerald-500/50 tabular">{fmtCurrency(r.tax)}</td>
+                      <td className="text-right font-semibold text-emerald-200 tabular">{fmtCurrency(r.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
       )}
@@ -581,7 +654,7 @@ export function Dashboard({
             <h2 className="font-bold text-emerald-200">🏆 Top 50 Customers by Revenue</h2>
           </div>
           {topCustomers.length > 0 ? (
-            <div className="space-y-2 max-h-[400px] overflow-y-auto pr-2">
+            <div className="space-y-2 scroll-rows pr-2">
               {topCustomers.map((c, i) => {
                 const maxRev = topCustomers[0]?.revenue || 1;
                 return (
@@ -619,9 +692,8 @@ export function Dashboard({
           </div>
         </div>
         {topSellingItems.length > 0 ? (
-          <div className="overflow-x-auto">
-            <div className="max-h-[400px] overflow-y-auto">
-              <table className="w-full text-sm">
+          <div className="overflow-x-auto scroll-rows">
+            <table className="w-full text-sm">
                 <thead className="thead-sticky">
                   <tr>
                     <th className="text-left px-3 py-2 text-xs font-bold text-emerald-500/50 uppercase">#</th>
@@ -648,8 +720,7 @@ export function Dashboard({
                     </tr>
                   ))}
                 </tbody>
-              </table>
-            </div>
+            </table>
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center py-8 text-center">
@@ -663,7 +734,7 @@ export function Dashboard({
       {/* ── Bottom Panels ── */}
       <div className="grid grid-cols-2 gap-5">
         {/* Low Stock Items */}
-        <div className="card p-5 flex flex-col" style={{ maxHeight: 380 }}>
+        <div className="card p-5 flex flex-col">
           <div className="section-header -mx-5 -mt-5 mb-4">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-emerald-200">Low Stock Items <span className="text-xs font-normal text-emerald-500/60">({lowStock.length})</span></h2>
@@ -675,7 +746,7 @@ export function Dashboard({
           {lowStock.length === 0 ? (
             <p className="text-emerald-500/50 text-sm">All items well stocked ✓</p>
           ) : (
-            <div className="space-y-3 overflow-y-auto pr-1 flex-1">
+            <div className="space-y-3 scroll-rows pr-1 flex-1">
               {lowStock.map((i) => (
                 <div key={i.id} className="flex items-center justify-between">
                   <div>
@@ -690,7 +761,7 @@ export function Dashboard({
         </div>
         
         {/* Expiring Items */}
-        <div className="card p-5 flex flex-col" style={{ maxHeight: 380 }}>
+        <div className="card p-5 flex flex-col">
           <div className="section-header -mx-5 -mt-5 mb-4">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-emerald-200">Expiring Items <span className="text-xs font-normal text-emerald-500/60">({expiring.length})</span></h2>
@@ -702,7 +773,7 @@ export function Dashboard({
           {expiring.length === 0 ? (
             <p className="text-emerald-500/50 text-sm">No items expiring within 60 days ✓</p>
           ) : (
-            <div className="space-y-3 overflow-y-auto pr-1 flex-1">
+            <div className="space-y-3 scroll-rows pr-1 flex-1">
               {expiring.sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate)).map((i) => {
                 const d = daysUntilExpiry(i.expiryDate);
                 return (
@@ -720,7 +791,7 @@ export function Dashboard({
         </div>
 
         {/* Overdue Balances */}
-        <div className="card p-5 flex flex-col" style={{ maxHeight: 380 }}>
+        <div className="card p-5 flex flex-col">
           <div className="section-header -mx-5 -mt-5 mb-4" style={{ background: "linear-gradient(135deg,rgba(147,51,234,.08),rgba(109,40,217,.05))" }}>
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-emerald-200">💰 Overdue Balances <span className="text-xs font-normal text-purple-400">(unpaid &gt;30 days · {overdueInvoices.length})</span></h2>
@@ -732,7 +803,7 @@ export function Dashboard({
           {overdueInvoices.length === 0 ? (
             <p className="text-emerald-500/50 text-sm">No overdue balances ✓</p>
           ) : (
-            <div className="space-y-3 overflow-y-auto pr-1 flex-1">
+            <div className="space-y-3 scroll-rows pr-1 flex-1">
               {overdueInvoices.map((inv) => {
                 const cust = inv.customerId != null ? customers.find((c) => String(c.id) === String(inv.customerId)) : null;
                 const balance = inv.total - (inv.paidAmount || 0);
@@ -756,14 +827,14 @@ export function Dashboard({
         </div>
 
         {/* Recent Activity */}
-        <div className="card p-5 flex flex-col" style={{ maxHeight: 380 }}>
+        <div className="card p-5 flex flex-col">
           <div className="section-header -mx-5 -mt-5 mb-4">
             <h2 className="font-bold text-emerald-200">Recent Activity <span className="text-xs font-normal text-emerald-500/60">({activity.length})</span></h2>
           </div>
           {activity.length === 0 ? (
             <p className="text-emerald-500/50 text-sm">No recent activity</p>
           ) : (
-            <div className="space-y-3 overflow-y-auto pr-1 flex-1">
+            <div className="space-y-3 scroll-rows pr-1 flex-1">
               {activity.map((a) => (
                 <div key={a.id} className="flex items-start gap-2.5">
                   <span className="text-base mt-0.5" aria-hidden="true">{a.type === "invoice" ? "🧾" : a.type === "stock" ? "📦" : "👤"}</span>

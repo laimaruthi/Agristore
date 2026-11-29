@@ -6,7 +6,7 @@ import * as XLSX from "xlsx";
 import { Badge, Btn, useToast } from "../components/UIComponents";
 import GstPeriodFilter from "../components/GstPeriodFilter";
 import { useGstPeriod } from "../hooks/useGstPeriod";
-import { fmtCurrency, today, num, lineBase, invoiceCOGS, gstSummary, exportCSV } from "../utils/helpers";
+import { fmtCurrency, fmtDate, today, num, lineBase, invoiceCOGS, gstSummary, b2bSalesRows, exportCSV } from "../utils/helpers";
 
 const getDatePart = (s) => (s ? String(s).split(" ")[0].split("T")[0] : "");
 
@@ -75,6 +75,30 @@ export default function ReportsPage({ invoices = [], purchases = [], customers =
   // calendar month, and the page filter can only offer the current one.
   const gstPeriod = useGstPeriod("month");
   const gst = useMemo(() => gstSummary(gstPeriod.filter(invoices)), [gstPeriod, invoices]);
+
+  // B2B sales, invoice-wise — the shape GSTR-1's B2B table wants. Its own
+  // period, and no supply toggle: it is B2B by definition.
+  const b2bPeriod = useGstPeriod("month");
+  const b2b = useMemo(
+    () => b2bSalesRows(b2bPeriod.filter(invoices), customers),
+    [b2bPeriod, invoices, customers]
+  );
+
+  const exportB2bCsv = () => {
+    if (b2b.rows.length === 0) { showToast("No B2B sales in this period", "warning"); return; }
+    const t = b2b.totals;
+    exportCSV(
+      `b2b-sales-${b2bPeriod.slug}.csv`,
+      ["GSTIN", "Invoice No", "Date", "Customer", "Rate(s)", "Taxable Value", "CGST", "SGST", "Total Tax", "Invoice Value"],
+      [
+        ...b2b.rows.map((r) => [r.gstin, r.id, r.date, r.customer, r.slabs.map((x) => `${x}%`).join(" / "),
+          r.taxable.toFixed(2), r.cgst.toFixed(2), r.sgst.toFixed(2), r.tax.toFixed(2), r.total.toFixed(2)]),
+        ["TOTAL", t.invoices + " invoices", "", "", "", t.taxable.toFixed(2), t.cgst.toFixed(2),
+          t.sgst.toFixed(2), t.tax.toFixed(2), t.total.toFixed(2)],
+      ]
+    );
+    showToast("B2B sales exported", "success");
+  };
 
   const exportGstCsv = () => {
     if (gst.rows.length === 0) { showToast("No sales in this period", "warning"); return; }
@@ -329,7 +353,7 @@ export default function ReportsPage({ invoices = [], purchases = [], customers =
           {byCustomer.length === 0 ? (
             <div className="text-emerald-500/50 text-sm py-4">No sales in this period.</div>
           ) : (
-            <div className="max-h-80 overflow-y-auto">
+            <div className="scroll-rows">
               <table className="w-full text-sm">
                 <thead className="text-xs text-emerald-300 uppercase border-b border-emerald-700/30 sticky top-0 t-card-bg z-10">
                   <tr><th className="text-left py-2">Customer</th><th className="text-right">Invoices</th><th className="text-right">Total</th><th className="text-right">Due</th></tr>
@@ -365,7 +389,7 @@ export default function ReportsPage({ invoices = [], purchases = [], customers =
             {gstPeriod.incomplete ? "Choose a start and end date." : `No sales in ${gstPeriod.label}.`}
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto scroll-rows">
             <table className="w-full text-sm">
               <thead className="text-xs text-emerald-300 uppercase border-b border-emerald-700/30">
                 <tr>
@@ -411,11 +435,80 @@ export default function ReportsPage({ invoices = [], purchases = [], customers =
         )}
       </Card>
 
+      <Card title="B2B Sales">
+        <div className="flex items-center justify-between mb-3 -mt-1 gap-3 flex-wrap">
+          <p className="text-xs t-muted">
+            One row per invoice for <strong className="t-secondary">{b2bPeriod.label}</strong> — GSTR-1 reports
+            B2B supplies invoice-wise, unlike B2C.
+          </p>
+          <Btn size="sm" variant="outline" onClick={exportB2bCsv}>⬇ Export CSV</Btn>
+        </div>
+        <div className="mb-4">
+          <GstPeriodFilter period={b2bPeriod} idPrefix="reports-b2b" showSupply={false} />
+        </div>
+
+        {b2b.totals.suspect > 0 && (
+          <div className="mb-3 text-xs text-amber-400">
+            ⚠ {b2b.totals.suspect} invoice{b2b.totals.suspect === 1 ? "" : "s"} with a GSTIN that doesn't look valid —
+            the sale still files, but the buyer's input tax credit may be rejected.
+          </div>
+        )}
+
+        {b2b.rows.length === 0 ? (
+          <div className="t-muted text-sm py-4">
+            {b2bPeriod.incomplete ? "Choose a start and end date." : `No B2B sales in ${b2bPeriod.label}.`}
+          </div>
+        ) : (
+          <div className="overflow-x-auto scroll-rows">
+            <table className="w-full text-sm">
+              <thead className="text-xs text-emerald-300 uppercase border-b border-emerald-700/30">
+                <tr>
+                  <th className="text-left py-2">GSTIN</th>
+                  <th className="text-left">Invoice</th>
+                  <th className="text-left">Date</th>
+                  <th className="text-left">Customer</th>
+                  <th className="text-right">Taxable</th>
+                  <th className="text-right">CGST</th>
+                  <th className="text-right">SGST</th>
+                  <th className="text-right">Invoice Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {b2b.rows.map((r) => (
+                  <tr key={r.id} className="border-b border-emerald-700/20">
+                    <td className="py-2 tabular">
+                      {r.gstin}
+                      {!r.gstinLooksValid && <span className="ml-1.5 text-amber-400" title="Doesn't look like a valid GSTIN">⚠</span>}
+                    </td>
+                    <td className="font-mono text-emerald-300">{r.id}</td>
+                    <td className="t-muted">{fmtDate(r.date)}</td>
+                    <td className="truncate max-w-[12rem]">{r.customer}</td>
+                    <td className="text-right text-emerald-300 tabular">{fmtCurrency(r.taxable)}</td>
+                    <td className="text-right t-muted tabular">{fmtCurrency(r.cgst)}</td>
+                    <td className="text-right t-muted tabular">{fmtCurrency(r.sgst)}</td>
+                    <td className="text-right font-semibold text-emerald-200 tabular">{fmtCurrency(r.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="font-bold border-t-2 border-emerald-700/40">
+                  <td className="py-2" colSpan={4}>Total · {b2b.totals.invoices} invoice{b2b.totals.invoices === 1 ? "" : "s"}</td>
+                  <td className="text-right tabular">{fmtCurrency(b2b.totals.taxable)}</td>
+                  <td className="text-right tabular">{fmtCurrency(b2b.totals.cgst)}</td>
+                  <td className="text-right tabular">{fmtCurrency(b2b.totals.sgst)}</td>
+                  <td className="text-right tabular">{fmtCurrency(b2b.totals.total)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </Card>
+
       <Card title="Top Items Sold">
         {byItem.length === 0 ? (
           <div className="text-emerald-500/50 text-sm py-4">No items sold in this period.</div>
         ) : (
-          <div className="max-h-96 overflow-y-auto">
+          <div className="scroll-rows">
             <table className="w-full text-sm">
               <thead className="text-xs text-emerald-300 uppercase border-b border-emerald-700/30 sticky top-0 t-card-bg z-10">
                 <tr><th className="text-left py-2">Item</th><th className="text-left">Category</th><th className="text-right">Qty</th><th className="text-right">Revenue</th><th className="text-right">Profit</th></tr>

@@ -13,6 +13,7 @@
 // what a period means.
 
 import { useState, useMemo, useCallback } from "react";
+import { isB2B } from "../utils/helpers";
 
 /** "2026-11" for the month a date string falls in. Tolerates "YYYY-MM-DD HH:mm". */
 export const monthOf = (dateStr) => datePart(dateStr).slice(0, 7);
@@ -53,6 +54,9 @@ export function useGstPeriod(initialMode = "month") {
   const [month, setMonth] = useState(currentMonth);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  // GSTR-1 reports B2B sales invoice by invoice and B2C only in aggregate, so
+  // being able to look at one or the other is the point of the report.
+  const [supply, setSupply] = useState("all");    // "all" | "b2b" | "b2c" 
 
   const inPeriod = useCallback((dateStr) => {
     const d = datePart(dateStr);
@@ -65,25 +69,35 @@ export function useGstPeriod(initialMode = "month") {
   }, [mode, month, from, to]);
 
   const filter = useCallback(
-    (invoices) => (invoices || []).filter((i) => inPeriod(i?.date)),
-    [inPeriod]
+    (invoices) => (invoices || []).filter((i) => {
+      if (!inPeriod(i?.date)) return false;
+      if (supply === "b2b") return isB2B(i);
+      if (supply === "b2c") return !isB2B(i);
+      return true;
+    }),
+    [inPeriod, supply]
   );
 
+  const supplyLabel = supply === "b2b" ? " · B2B" : supply === "b2c" ? " · B2C" : "";
+
   const label = useMemo(() => {
-    if (mode === "month") return formatMonth(month);
-    if (mode === "custom") return from && to ? `${from} to ${to}` : "Select a date range";
-    return "All time";
-  }, [mode, month, from, to]);
+    const period = mode === "month" ? formatMonth(month)
+      : mode === "custom" ? (from && to ? `${from} to ${to}` : "Select a date range")
+      : "All time";
+    return period + supplyLabel;
+  }, [mode, month, from, to, supplyLabel]);
 
   /** Filesystem-safe version of the label, for export filenames. */
   const slug = useMemo(() => {
-    if (mode === "month") return month || "all";
-    if (mode === "custom") return from && to ? `${from}_to_${to}` : "range";
-    return "all-time";
-  }, [mode, month, from, to]);
+    const base = mode === "month" ? (month || "all")
+      : mode === "custom" ? (from && to ? `${from}_to_${to}` : "range")
+      : "all-time";
+    return supply === "all" ? base : `${base}-${supply}`;
+  }, [mode, month, from, to, supply]);
 
   const incomplete = mode === "custom" && !(from && to);
 
   return { mode, setMode, month, setMonth, from, setFrom, to, setTo,
+           supply, setSupply,
            filter, inPeriod, label, slug, incomplete };
 }
