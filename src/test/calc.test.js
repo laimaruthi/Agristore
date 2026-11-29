@@ -8,6 +8,7 @@ import {
   lineBase, lineTax, lineTotal, lineCost, invoiceCOGS,
   gstRate, splitInclusive, exclusiveFromInclusive, inclusiveFromExclusive,
   lineBaseR, lineCgst, lineSgst, lineTotalR, documentTotals, documentFigures, gstSummary,
+  isValidGstin, normalizeGstin, gstinStateCode, isB2B, hasGstin, newInvId, b2bSalesRows,
 } from '../utils/helpers';
 
 describe('num (numeric coercion guard)', () => {
@@ -316,6 +317,132 @@ describe('documentFigures (saved documents)', () => {
   });
 });
 
+describe('GSTIN validation', () => {
+  const VALID = "33AACCA1234A1Z5";
+
+  it('accepts a well-formed GSTIN', () => {
+    expect(isValidGstin(VALID)).toBe(true);
+  });
+
+  it('normalises case and stray spaces before checking', () => {
+    expect(isValidGstin(" 33aacca1234a1z5 ")).toBe(true);
+    expect(normalizeGstin(" 33aacca1234a1z5 ")).toBe(VALID);
+  });
+
+  it('flags the ways people get it wrong — to warn, not to block', () => {
+    expect(isValidGstin("33AACCA1234A1Z")).toBe(false);    // 14 chars
+    expect(isValidGstin("33AACCA1234A1Z55")).toBe(false);  // 16 chars
+    expect(isValidGstin("AA33ACCA1234A1Z5")).toBe(false);  // state code not numeric
+    expect(isValidGstin("33AACCA1234A1X5")).toBe(false);   // 14th char must be Z
+    expect(isValidGstin("")).toBe(false);
+    expect(isValidGstin(null)).toBe(false);
+    expect(isValidGstin(undefined)).toBe(false);
+  });
+
+  it('reads the state code off the front', () => {
+    expect(gstinStateCode(VALID)).toBe("33");
+    expect(gstinStateCode("")).toBe("");
+  });
+
+  it('separates "looks right" from "was entered"', () => {
+    expect(hasGstin(VALID)).toBe(true);
+    expect(hasGstin("whatever")).toBe(true);   // present but malformed
+    expect(hasGstin("   ")).toBe(false);
+    expect(hasGstin("")).toBe(false);
+    expect(hasGstin(null)).toBe(false);
+  });
+
+  it('classifies as B2B on a GSTIN being PRESENT, not well-formed', () => {
+    // A typo must not silently reclassify a B2B sale as retail, which would
+    // then be filed in aggregate instead of invoice-wise.
+    expect(isB2B({ buyerGstin: VALID })).toBe(true);
+    expect(isB2B({ buyerGstin: "33AACCA12" })).toBe(true);
+    expect(isB2B({ buyerGstin: "" })).toBe(false);
+    expect(isB2B({})).toBe(false);
+    expect(isB2B()).toBe(false);
+  });
+});
+
+describe('invoice numbering', () => {
+  it('runs B2B and retail as separate series', () => {
+    const existing = [{ id: 'INV-001' }, { id: 'INV-002' }, { id: 'B2B-INV-001' }];
+    expect(newInvId(existing)).toBe('INV-003');
+    expect(newInvId(existing, { b2b: true })).toBe('B2B-INV-002');
+  });
+
+  it('never counts a B2B number as a retail one', () => {
+    // An unanchored /INV-(\d+)/ would read "B2B-INV-009" as retail 9 and
+    // jump the retail series to 010, leaving a gap in a statutory sequence.
+    expect(newInvId([{ id: 'B2B-INV-009' }])).toBe('INV-001');
+  });
+
+  it('still recognises a suffixed legacy id, so a number is never reissued', () => {
+    expect(newInvId([{ id: 'INV-001-abc' }])).toBe('INV-002');
+    expect(newInvId([{ id: 'B2B-INV-004-x' }], { b2b: true })).toBe('B2B-INV-005');
+  });
+
+  it('starts each series at 001', () => {
+    expect(newInvId([])).toBe('INV-001');
+    expect(newInvId([], { b2b: true })).toBe('B2B-INV-001');
+  });
+
+  it('survives malformed or missing ids', () => {
+    expect(newInvId([{ id: null }, {}, { id: 'nonsense' }])).toBe('INV-001');
+    expect(newInvId()).toBe('INV-001');
+  });
+});
+
+describe('b2bSalesRows (GSTR-1 B2B table)', () => {
+  const customers = [{ id: 1, name: 'Acme Traders' }];
+  const line = { qty: 1, price: 100, discount: 0, cgst: 9, sgst: 9 };
+  const invoices = [
+    { id: 'B2B-INV-002', date: '2026-11-20', customerId: 1, buyerGstin: '33AACCA1234A1Z5', items: [line], total: 118, roundOff: 0 },
+    { id: 'INV-001', date: '2026-11-10', customerId: 1, items: [line], total: 118, roundOff: 0 },           // B2C
+    { id: 'B2B-INV-001', date: '2026-11-05', customerId: 1, buyerGstin: 'ODDGSTIN', items: [line], total: 118, roundOff: 0 },
+  ];
+
+  it('includes only B2B invoices', () => {
+    const { rows } = b2bSalesRows(invoices, customers);
+    expect(rows.map((r) => r.id)).toEqual(['B2B-INV-001', 'B2B-INV-002']);
+  });
+
+  it('is ordered by date, as a return expects', () => {
+    const { rows } = b2bSalesRows(invoices, customers);
+    expect(rows.map((r) => r.date)).toEqual(['2026-11-05', '2026-11-20']);
+  });
+
+  it('carries one row per invoice with the buyer and the tax split', () => {
+    const r = b2bSalesRows(invoices, customers).rows[1];
+    expect(r.customer).toBe('Acme Traders');
+    expect(r.gstin).toBe('33AACCA1234A1Z5');
+    expect(r.taxable).toBe(100);
+    expect(r.cgst).toBe(9);
+    expect(r.sgst).toBe(9);
+    expect(r.total).toBe(118);
+    expect(r.slabs).toEqual([18]);
+  });
+
+  it('flags a malformed GSTIN without excluding the sale', () => {
+    // It still has to be filed; the buyer's credit is what is at risk.
+    const { rows, totals } = b2bSalesRows(invoices, customers);
+    expect(rows.find((r) => r.id === 'B2B-INV-001').gstinLooksValid).toBe(false);
+    expect(totals.suspect).toBe(1);
+  });
+
+  it('totals the rows it returned', () => {
+    const { rows, totals } = b2bSalesRows(invoices, customers);
+    expect(totals.invoices).toBe(2);
+    expect(totals.taxable).toBe(round2(rows.reduce((t, r) => t + r.taxable, 0)));
+    expect(totals.tax).toBe(round2(totals.cgst + totals.sgst));
+  });
+
+  it('handles empty and malformed input', () => {
+    expect(b2bSalesRows().rows).toEqual([]);
+    expect(b2bSalesRows([], []).totals.invoices).toBe(0);
+    expect(b2bSalesRows([{ buyerGstin: '33AACCA1234A1Z5' }], []).rows[0].customer).toBe('—');
+  });
+});
+
 describe('invoiceCOGS', () => {
   it('sums qty × frozen line cost', () => {
     const inv = { items: [
@@ -372,5 +499,41 @@ describe('invoice reconciliation invariants', () => {
     expect(inv.subtotal).toBe(400);          // pre-tax sales
     expect(inv.cogs).toBe(240);              // 4 × 60
     expect(inv.subtotal - inv.cogs).toBe(160); // gross profit
+  });
+});
+
+// ── Buyer GSTIN: presence vs format ─────────────────────────────────────────
+// The buyer GSTIN is mandatory on a B2B invoice but deliberately NOT
+// format-restricted. Two bugs have now come from deciding "is this B2B?" with
+// isValidGstin instead of hasGstin: the first dropped the GSTIN on save, so
+// B2B invoices stored as B2C and vanished from the report; the second hid it
+// on the printed tax invoice, which is the buyer's input-tax-credit document.
+// These assertions pin the distinction so the next edit can't conflate them.
+describe('GSTIN presence is not GSTIN validity', () => {
+  const malformed = '567898576454';   // 12 chars — real data, entered by hand
+  const wellFormed = '33AACCA1234A1Z5';
+
+  it('treats a malformed but present GSTIN as B2B', () => {
+    expect(hasGstin(malformed)).toBe(true);
+    expect(isValidGstin(malformed)).toBe(false);
+    expect(isB2B({ buyerGstin: malformed })).toBe(true);
+  });
+
+  it('treats blank and whitespace-only as B2C', () => {
+    for (const v of ['', '   ', null, undefined]) {
+      expect(hasGstin(v), String(v)).toBe(false);
+      expect(isB2B({ buyerGstin: v }), String(v)).toBe(false);
+    }
+  });
+
+  it('still reports a malformed number as suspect, without excluding it', () => {
+    const rows = b2bSalesRows(
+      [{ id: 'B2B-INV-001', date: '2026-11-29', buyerGstin: malformed, items: [] },
+       { id: 'B2B-INV-002', date: '2026-11-29', buyerGstin: wellFormed, items: [] }],
+      []
+    );
+    expect(rows.rows).toHaveLength(2);              // both file
+    expect(rows.totals.suspect).toBe(1);            // one is flagged
+    expect(rows.rows.find(r => r.id === 'B2B-INV-001').gstinLooksValid).toBe(false);
   });
 });

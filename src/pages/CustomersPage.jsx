@@ -824,7 +824,7 @@ export function CustomersPage({
               {custInvoices.length === 0 ? (
                 <p className="text-emerald-500/40 text-sm py-4 text-center">No purchases yet</p>
               ) : (
-                <div className="space-y-2 max-h-[300px] overflow-y-auto">
+                <div className="space-y-2 scroll-rows">
                   {custInvoices.map((inv) => {
                     const paid = inv.paidAmount || 0;
                     const balance = inv.total - paid;
@@ -875,7 +875,7 @@ export function CustomersPage({
               {allPayments.length > 0 && (
                 <div>
                   <h3 className="text-xs font-bold text-emerald-500/60 uppercase tracking-wide mb-2">💳 All Payment History</h3>
-                  <div className="rounded-xl overflow-hidden max-h-[200px] overflow-y-auto" style={{ border:"1px solid rgba(34,197,94,.2)" }}>
+                  <div className="rounded-xl overflow-hidden scroll-rows" style={{ border:"1px solid rgba(34,197,94,.2)" }}>
                     <table className="w-full text-xs">
                       <thead className="thead-sticky">
                         <tr>

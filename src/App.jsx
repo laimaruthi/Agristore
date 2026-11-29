@@ -1615,6 +1615,32 @@ const buildCSS = (t, bgImage) => {
   /* ── Skeleton shimmer for Suspense fallback ── */
   @keyframes t-shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
   .t-skeleton { background:linear-gradient(90deg, ${t.cardBg} 0%, ${t.isDark ? "rgba(255,255,255,.05)" : "rgba(0,0,0,.04)"} 50%, ${t.cardBg} 100%); background-size:800px 100%; animation:t-shimmer 1.4s linear infinite; border-radius:8px; }
+  /* ── Native date / month pickers ──
+     Chromium draws ::-webkit-calendar-picker-indicator itself and picks its
+     glyph colour from the element's color-scheme, not from the CSS
+     color property. The
+     default is light, so the indicator came out near-black and all but
+     vanished on the dark fields of the ten dark themes (the GST and B2B
+     report filters are the visible case). Declaring the scheme per theme
+     polarity recolours the glyph AND themes the dropdown panel the picker
+     opens, which filter:invert() on the indicator alone would not. */
+  input[type="date"], input[type="month"], input[type="datetime-local"], input[type="time"] {
+    color-scheme: ${t.isDark ? "dark" : "light"};
+  }
+  /* The indicator keeps Chromium's own hit-target padding; nudge it so it
+     sits inside the field's rounded edge rather than against it. */
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="month"]::-webkit-calendar-picker-indicator,
+  input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: .85;
+    margin-left: 2px;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator:hover,
+  input[type="month"]::-webkit-calendar-picker-indicator:hover,
+  input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover,
+  input[type="time"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
   /* ── Theme-wide palette remaps ── Every theme (dark or light) remaps the
      hardcoded emerald/slate/purple Tailwind classes used across pages to the
      active theme's colors. For Forest Green (the original design), the
@@ -3125,7 +3151,7 @@ export default function App() {
               <QuickCreateMenu
                 user={currentUser}
                 setPage={setPage}
-                onNewInvoice={() => { setInvoiceState({ view: "create", custId: "", invItems: [], selected: null }); setPage("invoices"); }}
+                onNewInvoice={(b2b = false) => { setInvoiceState({ view: "create", custId: "", invItems: [], selected: null, b2b }); setPage("invoices"); }}
               />
               {/* One bell instead of three always-on badges: constant width
                   whatever the counts, and silent when nothing is wrong. */}

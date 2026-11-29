@@ -2,7 +2,7 @@
 // Shared UI components used across all pages
 
 import React, { useState, useEffect, useRef, useMemo, createContext, useContext, useCallback } from 'react';
-import { fmtCurrency, fmtDate, fmtDateTime, nowTimestamp } from '../utils/helpers';
+import { fmtCurrency, fmtDate, fmtDateTime, nowTimestamp, normalizeGstin, isValidGstin, hasGstin } from '../utils/helpers';
 
 // ── Badge Component ───────────────────────────────────────────────────────────
 export function Badge({ children, color = "gray" }) {
@@ -191,18 +191,28 @@ export function useToast() {
 }
 
 // ── Quick Add Customer Modal ──────────────────────────────────────────────────
-export function QuickAddCustomerModal({ prefill, onSave, onClose }) {
-  const [form, setForm] = useState({ name: prefill || "", phone: "", aadhar: "", email: "", address: "" });
+/**
+ * `requireGstin` is set when the caller is raising a B2B invoice: a customer
+ * added mid-sale then had no way to record a GSTIN at all, so the invoice
+ * could not be completed without abandoning it and editing the customer.
+ */
+export function QuickAddCustomerModal({ prefill, onSave, onClose, requireGstin = false }) {
+  const [form, setForm] = useState({ name: prefill || "", phone: "", aadhar: "", email: "", address: "", gstin: "" });
   const [errors, setErrors] = useState({});
   const ff = (k) => (e) => { setForm((p) => ({ ...p, [k]: e.target.value })); setErrors((p) => ({ ...p, [k]: undefined })); };
-  
+  // Uppercased as it is typed, the way the number is always written.
+  const ffGstin = (e) => { setForm((p) => ({ ...p, gstin: normalizeGstin(e.target.value) })); setErrors((p) => ({ ...p, gstin: undefined })); };
+
   const validate = () => {
     const e = {};
     if (!form.name.trim()) e.name = "Name is required";
+    if (requireGstin && !hasGstin(form.gstin)) {
+      e.gstin = "A B2B invoice needs the buyer's GSTIN";
+    }
     setErrors(e);
     return Object.keys(e).length === 0;
   };
-  
+
   const save = () => { if (!validate()) return; onSave(form); };
   
   return (
@@ -215,6 +225,17 @@ export function QuickAddCustomerModal({ prefill, onSave, onClose }) {
         </div>
         <Input label="Aadhar Number" value={form.aadhar} onChange={ff("aadhar")} placeholder="XXXX XXXX XXXX" />
         <Input label="Address" value={form.address} onChange={ff("address")} placeholder="Full address" />
+        <Input
+          label={requireGstin ? "GSTIN *" : "GSTIN (for B2B)"}
+          value={form.gstin}
+          onChange={ffGstin}
+          error={errors.gstin}
+          maxLength={15}
+          placeholder="33AACCA1234A1Z5"
+          hint={hasGstin(form.gstin) && !isValidGstin(form.gstin)
+            ? "Doesn't look like a GSTIN (15 characters) — double-check it, but it will still save."
+            : requireGstin ? "Required — this is a B2B invoice" : "Optional — for registered dealers"}
+        />
         <div className="flex gap-2 pt-1">
           <Btn onClick={save}>Save & Select</Btn>
           <Btn variant="secondary" onClick={onClose}>Cancel</Btn>
@@ -225,7 +246,7 @@ export function QuickAddCustomerModal({ prefill, onSave, onClose }) {
 }
 
 // ── Customer Combobox ─────────────────────────────────────────────────────────
-export function CustomerCombobox({ customers, value, onChange, onAddCustomer }) {
+export function CustomerCombobox({ customers, value, onChange, onAddCustomer, requireGstin = false }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
@@ -310,6 +331,7 @@ export function CustomerCombobox({ customers, value, onChange, onAddCustomer }) 
       {showQuickAdd && (
         <QuickAddCustomerModal
           prefill={query}
+          requireGstin={requireGstin}
           onSave={handleQuickAdd}
           onClose={() => setShowQuickAdd(false)}
         />

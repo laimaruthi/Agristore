@@ -112,3 +112,46 @@ input[type="search"]::-webkit-search-decoration {
   appearance: none;
   display: none;
 }
+
+/* ── Scrolling list panels ────────────────────────────────────────────────────
+   Dashboard and Reports panels showed their lists at five different caps —
+   400px, 20rem, 24rem, an inline 380px, and in several places no cap at all,
+   so a busy day pushed the page metres long. One token now sets them all.
+
+   The unit is rem, not px, and that is the point: the A- / A+ control scales
+   the root font size, so a pixel cap would quietly show fewer and fewer rows
+   as the text grew. In rem the panel grows with the text and keeps showing
+   the same five.
+
+   15rem is five table rows plus a header (header 2.03rem, row ~2.4rem) and
+   also five two-line list items plus their gaps — the two shapes land close
+   enough that one height reads as consistent across the page. */
+:root { --scroll-rows: 15rem; }
+
+.scroll-rows {
+  max-height: var(--scroll-rows);
+  overflow-y: auto;
+}
+
+/* A table inside .scroll-rows keeps its column labels while the body moves.
+   The thead needs an opaque background or rows show through underneath it —
+   t-card-bg is the theme's own card surface, so this works on all fourteen. */
+.scroll-rows table thead {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+/* Slim, theme-neutral scrollbars. The default Chromium bar is wide and light
+   grey, which reads as a foreign element on the dark themes. currentColor
+   keeps the thumb tied to whatever text colour the panel already uses. */
+.scroll-rows::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll-rows::-webkit-scrollbar-track { background: transparent; }
+.scroll-rows::-webkit-scrollbar-thumb {
+  background: currentColor;
+  opacity: .25;
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.scroll-rows::-webkit-scrollbar-thumb:hover { background-clip: padding-box; }

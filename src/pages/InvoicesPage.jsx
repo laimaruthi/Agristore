@@ -20,6 +20,7 @@ import {
   amountInWords, stateCodeToName,
   num, round2, lineCost,
   lineBaseR, lineCgst, lineSgst, lineTotalR, documentTotals, documentFigures,
+  normalizeGstin, isValidGstin, hasGstin, isB2B,
   exclusiveFromInclusive, inclusiveFromExclusive, splitInclusive, gstRate
 } from "../utils/helpers";
 import { consumeStockFIFO } from "../services/batchTracking";
@@ -51,7 +52,10 @@ export default function InvoicesPage({
   invoices, setInvoices, customers, setCustomers, items, setItems, 
   user, addActivity, storeInfo, invoiceState, setInvoiceState 
 }) {
-  const { view, custId, invItems, selected } = invoiceState;
+  const { view, custId, invItems, selected, b2b: b2bMode = false } = invoiceState;
+  // Which supply type this invoice actually IS, not which button was clicked:
+  // the collapsed GSTIN link means a B2C invoice can become B2B mid-sale, and
+  // the heading must not lie about what is being raised.
   const setView = (v) => setInvoiceState((s) => ({ ...s, view: v }));
   const setCustId = (v) => setInvoiceState((s) => ({ ...s, custId: v }));
   const setInvItems = (fn) => setInvoiceState((s) => ({ ...s, invItems: typeof fn === "function" ? fn(s.invItems) : fn }));
@@ -64,12 +68,28 @@ export default function InvoicesPage({
   const [paidAmountInput, setPaidAmountInput] = useState("");
   const [invoicePaymentMethod, setInvoicePaymentMethod] = useState("cash");
   const [payModal, setPayModal] = useState(null);
+  // Buyer GSTIN for this invoice. Seeded from the customer record but kept
+  // separate and editable: a registered buyer may not have their GSTIN on
+  // file yet, and whatever is printed must be what was agreed at the till.
+  const [buyerGstin, setBuyerGstin] = useState("");
+  const [gstinTouched, setGstinTouched] = useState(false);
+  // Retail billing shouldn't stare at a GSTIN box all day, so outside B2B mode
+  // the field stays behind a link until it's wanted.
+  const [gstinOpen, setGstinOpen] = useState(false);
+  // B2B if that is the flow chosen, OR if a valid GSTIN has been entered in a
+  // B2C flow — so the label is right from the first click and still right if a
+  // retail sale turns out to be to a registered dealer.
+  const supplyType = (b2bMode || hasGstin(buyerGstin)) ? "B2B" : "B2C";
+
   const [editInv, setEditInv] = useState(null);
   const [editDate, setEditDate] = useState("");
   const [editPaid, setEditPaid] = useState("");
   const [invSearch, setInvSearch] = useState("");
   const [dateFilter, setDateFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all"); // all, unpaid, partial, paid, overdue, pendingDelivery
+  // B2B vs B2C decides how a sale is filed — invoice-wise in GSTR-1 for B2B,
+  // aggregate for B2C — so it is worth filtering on directly.
+  const [supplyFilter, setSupplyFilter] = useState("all"); // all | b2b | b2c
   const [customDateFrom, setCustomDateFrom] = useState("");
   const [customDateTo, setCustomDateTo] = useState("");
   const [pageSize, setPageSize] = useState(25);
@@ -159,6 +179,25 @@ export default function InvoicesPage({
     setAddItemId(""); setAddQty(1);
   };
 
+  // Starting a fresh invoice must not inherit the last one's GSTIN. The
+  // compose view is not unmounted between invoices, so without this a B2C
+  // sale raised after a B2B one was still labelled B2B.
+  useEffect(() => {
+    if (view !== "create") return;
+    if (invItems.length === 0 && !custId) {
+      setBuyerGstin("");
+      setGstinTouched(false);
+      setGstinOpen(false);
+    }
+  }, [view, invItems.length, custId]);
+
+  // Follow the selected customer until the user edits the field themselves.
+  useEffect(() => {
+    if (gstinTouched) return;
+    const c = customers.find((x) => String(x.id) === String(custId));
+    setBuyerGstin(c?.gstin ? normalizeGstin(c.gstin) : "");
+  }, [custId, customers, gstinTouched]);
+
   const removeLine = (idx) => setInvItems((p) => p.filter((_, i) => i !== idx));
 
   // Edit a line's unit price. `price` on the line is always the tax-EXCLUSIVE
@@ -226,7 +265,11 @@ export default function InvoicesPage({
     // Drop the compose-only price-entry fields so a stored invoice line keeps
     // exactly the shape it has always had.
     const storedItems = invItems.map(({ priceDraft, priceIncl, ...line }) => line);
-    const inv = { id: newInvId(invoices), customerId: Number(custId), date: nowTimestamp(), status, paidAmount: paid, payments: initPayments, items: storedItems, subtotal: sub, totalTax: tax, roundOff, total: gt, cogs, createdBy: user.name };
+    const inv = { id: newInvId(invoices, { b2b: supplyType === "B2B" }), customerId: Number(custId), date: nowTimestamp(), status, paidAmount: paid, payments: initPayments, items: storedItems, subtotal: sub, totalTax: tax, roundOff, total: gt, cogs,
+      // Frozen on the invoice: editing the customer later must not restate a
+      // document that has already been issued.
+      buyerGstin: hasGstin(buyerGstin) ? normalizeGstin(buyerGstin) : "",
+      createdBy: user.name };
     setInvoices((p) => [...p, inv]);
     // item.stock is the authoritative on-hand quantity (shown everywhere).
     setItems((prev) => prev.map((item) => { const l = invItems.find((l) => String(l.itemId) === String(item.id)); if (!l) return item; const ns = Math.max(0, item.stock - l.qty); addActivity(`Stock reduced: ${item.name} → ${ns}`, "stock"); return { ...item, stock: ns }; }));
@@ -249,6 +292,7 @@ export default function InvoicesPage({
     showToast(`Invoice ${inv.id} created for ${custName}`, "success");
     setPaidAmountInput("");
     setInvoicePaymentMethod("cash");
+    setBuyerGstin(""); setGstinTouched(false);
     setInvoiceState({ view: "detail", custId: "", invItems: [], selected: inv });
   };
 
@@ -505,6 +549,12 @@ export default function InvoicesPage({
       });
     }
     
+    // Supply type
+    if (supplyFilter !== "all") {
+      statusFilteredInvoices = statusFilteredInvoices.filter((inv) =>
+        supplyFilter === "b2b" ? isB2B(inv) : !isB2B(inv));
+    }
+
     if (!q) return statusFilteredInvoices;
     
     return statusFilteredInvoices.filter((inv) => {
@@ -512,7 +562,7 @@ export default function InvoicesPage({
       const custName = (c?.name || inv.customerName || "").toLowerCase();
       return inv.id.toLowerCase().includes(q) || custName.includes(q) || (inv.status || "").toLowerCase().includes(q) || (inv.date || "").includes(q);
     });
-  }, [invoices, customers, debouncedSearch, dateFilter, statusFilter, customDateFrom, customDateTo]);
+  }, [invoices, customers, debouncedSearch, dateFilter, statusFilter, supplyFilter, customDateFrom, customDateTo]);
 
   // Date-scoped invoices (without status filter) — used for live status chip counts
   const dateScopedInvoices = useMemo(() => {
@@ -668,12 +718,60 @@ export default function InvoicesPage({
               <line x1="12" y1="18" x2="12" y2="12"></line>
               <line x1="9" y1="15" x2="15" y2="15"></line>
             </svg>
-            Create Invoice
+            Create {supplyType} Invoice
           </h1>
         </div>
         <div className="card p-6 space-y-5">
-          <CustomerCombobox customers={customers} value={custId} onChange={setCustId} onAddCustomer={handleAddCustomer} />
+          <CustomerCombobox customers={customers} value={custId} onChange={setCustId} onAddCustomer={handleAddCustomer} requireGstin={b2bMode} />
           {custId && (() => { const c = customers.find((x) => x.id === custId); return c ? <div className="text-xs text-emerald-400 bg-emerald-900/20 p-3 rounded-xl border border-emerald-700/20">📍 {c.address}{c.aadhar ? ` · Aadhar: ${c.aadhar}` : ""}</div> : null; })()}
+
+          {/* B2B / B2C. The distinction is not cosmetic: GSTR-1 reports B2B
+              sales invoice by invoice and B2C only in aggregate, so whether
+              a GSTIN was captured at the till decides how the sale is filed. */}
+          {custId && !b2bMode && !gstinOpen && !buyerGstin && (
+            <button type="button" onClick={() => setGstinOpen(true)}
+              className="text-xs font-semibold t-secondary underline underline-offset-2 hover:opacity-80">
+              + Add buyer GSTIN (B2B)
+            </button>
+          )}
+
+          {custId && (b2bMode || gstinOpen || buyerGstin) && (() => {
+            const entered = hasGstin(buyerGstin);
+            const valid = isValidGstin(buyerGstin);
+            // Odd-looking, but accepted — the shop can still raise the bill.
+            const odd = entered && !valid;
+            const onFile = customers.find((x) => String(x.id) === String(custId))?.gstin;
+            return (
+              <div className="p-3 rounded-xl border border-emerald-700/20 bg-emerald-900/20 space-y-2">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <label htmlFor="buyer-gstin" className="text-xs font-bold uppercase tracking-wide t-muted">
+                    Buyer GSTIN {b2bMode
+                      ? <span className="text-red-400">*required for a B2B invoice</span>
+                      : <span className="font-normal normal-case">(leave blank for a retail sale)</span>}
+                  </label>
+                  <Badge color={supplyType === "B2B" ? "blue" : "gray"}>{supplyType}</Badge>
+                </div>
+                <input
+                  id="buyer-gstin"
+                  value={buyerGstin}
+                  onChange={(e) => { setGstinTouched(true); setBuyerGstin(normalizeGstin(e.target.value)); }}
+                  maxLength={15}
+                  placeholder="33AACCA1234A1Z5"
+                  aria-describedby="buyer-gstin-hint"
+                  className={`w-full border rounded-xl px-3 py-2 text-sm tracking-wide ${odd ? "border-amber-700/50" : "t-border"}`}
+                />
+                <p id="buyer-gstin-hint" className="text-xs">
+                  {odd
+                    ? <span className="text-amber-400">Doesn't look like a GSTIN (15 characters, e.g. 33AACCA1234A1Z5) — double-check it, but you can still raise the bill.</span>
+                    : entered
+                      ? <span className="t-muted">Printed on the invoice. {onFile && normalizeGstin(onFile) !== buyerGstin ? "Differs from the customer record — this invoice uses what you typed." : ""}</span>
+                      : b2bMode
+                        ? <span className="t-muted">Enter the buyer's GSTIN to raise this B2B invoice.</span>
+                        : <span className="t-muted">No GSTIN — this will be billed as a retail (B2C) sale.</span>}
+                </p>
+              </div>
+            );
+          })()}
           
           {custId && selectedCustomerDue > 0 && (
             <Alert variant="warning" title="This customer has pending dues!">
@@ -810,7 +908,10 @@ export default function InvoicesPage({
               </div>
             </div>
           </div>
-          <div className="flex gap-2 pt-2"><Btn onClick={saveInvoice} disabled={!custId || invItems.length === 0}>Create Invoice</Btn><Btn variant="secondary" onClick={() => setView("list")}>Cancel</Btn></div>
+          {b2bMode && !hasGstin(buyerGstin) && (
+            <p className="text-xs text-amber-400">A B2B invoice needs the buyer's GSTIN before it can be raised.</p>
+          )}
+          <div className="flex gap-2 pt-2"><Btn onClick={saveInvoice} disabled={!custId || invItems.length === 0 || (b2bMode && !hasGstin(buyerGstin))}>{`Create ${supplyType} Invoice`}</Btn><Btn variant="secondary" onClick={() => setView("list")}>Cancel</Btn></div>
         </div>
       </div>
     );
@@ -830,6 +931,16 @@ export default function InvoicesPage({
       totalTax: dTax, payable: dTotal, roundOff: dRoundOff,
     } = documentFigures(sel);
     const stateName = stateCodeToName[storeInfo.stateCode] || "Tamil Nadu";
+    // Prefer what was frozen on the invoice; fall back to the customer record
+    // for documents raised before buyer GSTIN was captured.
+    const docGstin = normalizeGstin(sel.buyerGstin || cust?.gstin || "");
+    // Presence, not format. A buyer GSTIN is mandatory on a B2B invoice but is
+    // deliberately not format-restricted, so a number that doesn't match the
+    // 15-char pattern still makes this a B2B supply and still has to print —
+    // the tax invoice is the buyer's claim document. The B2B Sales report is
+    // where a malformed number gets flagged; the buyer's copy just shows what
+    // was recorded.
+    const docIsB2B = hasGstin(docGstin);
     
     return (
       <div className="space-y-5">
@@ -911,10 +1022,14 @@ export default function InvoicesPage({
                 <p className="doc-accent font-bold text-sm mb-1">BUYER DETAILS</p>
                 <p className="font-bold">{cust?.name || sel.customerName || "Cash Customer"}</p>
                 <p>{cust?.address || "—"}</p>
-                <p>State: {stateName} | Code: {storeInfo.stateCode || "33"}</p>
-                {cust?.gstin && <p><strong>GSTIN:</strong> {cust.gstin}</p>}
+                {docIsB2B && <p><strong>GSTIN:</strong> {docGstin}</p>}
                 {cust?.phone && <p>Phone: {cust.phone}</p>}
-                <p><strong>Place of Supply:</strong> {stateName}</p>
+                {/* Buyer state, supply type and place of supply dropped at the
+                    owner's request: every sale here is intra-state Tamil Nadu,
+                    where all three restate the seller's own state. Place of
+                    Supply becomes mandatory again (Rule 46) the day an
+                    inter-state sale is raised, since it decides IGST vs
+                    CGST/SGST — bring it back alongside any IGST support. */}
               </div>
             </div>
             
@@ -1144,6 +1259,7 @@ export default function InvoicesPage({
           <div className="mb-6 p-4 rounded-xl border border-emerald-700/20" style={{ background: "linear-gradient(135deg,rgba(16,185,129,.05),rgba(99,102,241,.03))" }}>
             <p className="doc-accent text-xs font-bold text-emerald-500/50 uppercase tracking-wide mb-2">Bill To</p>
             <p className="font-bold text-emerald-100">{cust?.name || sel.customerName || "Unknown"}</p>
+            {docIsB2B && <p className="text-sm text-emerald-400/70"><span className="font-semibold">GSTIN:</span> {docGstin}</p>}
             {cust?.address && <p className="text-sm text-emerald-400/70">{cust.address}</p>}
             {cust?.phone && <p className="text-sm text-emerald-400/70">📞 {cust.phone}</p>}
             {cust?.aadhar && <p className="text-sm text-emerald-400/70">Aadhar: {cust.aadhar}</p>}
@@ -1331,7 +1447,8 @@ export default function InvoicesPage({
         <div className="flex gap-2 flex-wrap">
           {canEdit && <><input ref={invXlsxRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleInvExcel} /><Btn variant="outline" size="sm" onClick={() => invXlsxRef.current?.click()}>📊 Import Excel</Btn></>}
           <Btn variant="outline" size="sm" onClick={() => exportCSV("invoices.csv", ["Invoice#","Customer","Date","Status","Subtotal","Tax","Total","Paid","Balance","CreatedBy"], invoices.map((inv) => { const c = inv.customerId != null ? customers.find((x) => String(x.id) === String(inv.customerId)) : null; return [inv.id, c?.name || inv.customerName || "", inv.date, inv.status, inv.subtotal, inv.totalTax, inv.total, inv.paidAmount || 0, inv.total - (inv.paidAmount || 0), inv.createdBy || ""]; }))}>⬇ Export CSV</Btn>
-          <Btn size="sm" onClick={() => setInvoiceState({ view: "create", custId: "", invItems: [], selected: null })}>+ Create Invoice</Btn>
+          <Btn size="sm" variant="outline" onClick={() => setInvoiceState({ view: "create", custId: "", invItems: [], selected: null, b2b: true })}>+ Create B2B Invoice</Btn>
+          <Btn size="sm" onClick={() => setInvoiceState({ view: "create", custId: "", invItems: [], selected: null, b2b: false })}>+ Create B2C Invoice</Btn>
         </div>
       </div>
       
@@ -1366,6 +1483,24 @@ export default function InvoicesPage({
           )}
         </div>
       )}
+
+      {/* Supply type — B2B invoices are filed one by one, B2C in aggregate. */}
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by supply type">
+        <span className="text-xs font-semibold text-emerald-500/60 uppercase">Supply:</span>
+        {[
+          { key: "all", label: "All", icon: "🧾" },
+          { key: "b2b", label: "B2B", icon: "🏢", count: invoices.filter(isB2B).length },
+          { key: "b2c", label: "B2C (retail)", icon: "🛍", count: invoices.filter((i) => !isB2B(i)).length },
+        ].map((f) => (
+          <button key={f.key} onClick={() => setSupplyFilter(f.key)}
+            aria-pressed={supplyFilter === f.key}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all inline-flex items-center gap-1.5 ${
+              supplyFilter === f.key ? "bg-blue-600 text-white" : "bg-emerald-900/30 text-emerald-400 hover:opacity-80"}`}>
+            <span aria-hidden="true">{f.icon}</span>{f.label}
+            {f.count !== undefined && <span className="tabular opacity-80">{f.count}</span>}
+          </button>
+        ))}
+      </div>
 
       {/* Status filter chips with live counts */}
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
@@ -1448,6 +1583,9 @@ export default function InvoicesPage({
                   className={`transition-colors cursor-pointer ${overdue ? "bg-purple-900/20 hover:bg-purple-900/30" : "hover:bg-emerald-800/20"}`}>
                   <td className="px-4 py-3">
                     <span className="font-mono font-bold text-emerald-400">{inv.id}</span>
+                    {/* B2B sales are filed invoice-by-invoice in GSTR-1, B2C
+                        only in aggregate — worth seeing from the list. */}
+                    {isB2B(inv) && <span className="ml-1.5 align-middle text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-900/40 text-blue-400" title={`B2B · GSTIN ${inv.buyerGstin}`}>B2B</span>}
                     {overdue && <p className="text-xs font-bold text-purple-400 mt-0.5">💰 {daysPast}d overdue</p>}
                   </td>
                   <td className="px-4 py-3 font-medium text-emerald-200">{c?.name || inv.customerName || "—"}</td>
