@@ -156,7 +156,11 @@ describe('the breakdown says which way the tax ran', () => {
 });
 
 // ── Remembering the toggle ──────────────────────────────────────────────────
-describe('the cost toggle remembers its setting', () => {
+// `rememberKey` is still a capability of the component — the cost fields no
+// longer use it (they are fixed to inclusive), but the sales price or a
+// future field can. These cover the mechanism, including the trap that
+// mounting already-ticked must not zero an existing price.
+describe('InclusivePriceField remembering a toggle', () => {
   /** A working localStorage for these tests (the suite stubs it globally). */
   let store;
   beforeEach(() => {
@@ -255,24 +259,85 @@ describe('the cost toggle remembers its setting', () => {
   });
 });
 
-describe('every cost field shares one memory', () => {
+describe('cost fields have no checkbox at all', () => {
   const read = (p) => require('node:fs').readFileSync(
     require('node:path').resolve(__dirname, '../..', p), 'utf8');
 
-  it('Items and both Purchases forms use the same key', () => {
-    // They ask the same question — "are my supplier bills quoted all-in?" —
-    // so answering it on one screen must answer it on the others.
-    const items = read('src/pages/ItemsPage.jsx');
-    const purch = read('src/pages/PurchasesPage.jsx');
-    expect((items.match(/rememberKey="cost"/g) || []).length).toBe(1);
-    expect((purch.match(/rememberKey="cost"/g) || []).length).toBe(2);
+  it('every cost field is fixed to tax-inclusive', () => {
+    // A supplier's bill quotes one all-in figure, so the question had a
+    // standing answer and the checkbox was removed. What is STORED is
+    // unchanged — still the tax-exclusive base.
+    expect((read('src/pages/ItemsPage.jsx').match(/alwaysInclusive/g) || []).length).toBe(1);
+    expect((read('src/pages/PurchasesPage.jsx').match(/alwaysInclusive/g) || []).length).toBe(2);
   });
 
-  it('the sales price does not remember', () => {
-    // Shelf prices are not always quoted tax-inclusive, and getting this
-    // wrong silently changes what every future item is priced at.
+  it('leaves no cost checkbox or remembered setting behind', () => {
+    for (const f of ['src/pages/ItemsPage.jsx', 'src/pages/PurchasesPage.jsx']) {
+      expect(read(f), `${f} still has a cost checkbox`).not.toMatch(/This cost includes GST/);
+      expect(read(f), `${f} still remembers a setting that no longer exists`).not.toMatch(/rememberKey/);
+    }
+  });
+
+  it('the sales price keeps its checkbox', () => {
+    // Shelf prices are not always quoted tax-inclusive, so that one is still
+    // a real question.
     const items = read('src/pages/ItemsPage.jsx');
     const sales = items.slice(items.indexOf('label="Sales Price (₹)"'), items.indexOf('label="Purchase Price (₹)"'));
-    expect(sales).not.toMatch(/rememberKey/);
+    expect(sales).not.toMatch(/alwaysInclusive/);
+  });
+});
+
+describe('alwaysInclusive behaviour', () => {
+  function Cost({ initial = '', cgst = '10', sgst = '10' }) {
+    const [price, setPrice] = useState(initial);
+    return (
+      <>
+        <InclusivePriceField label="Purchase Price (₹)" value={price} onChange={setPrice}
+                             cgst={cgst} sgst={sgst} alwaysInclusive />
+        <output data-testid="stored">{price}</output>
+      </>
+    );
+  }
+  const stored = () => screen.getByTestId('stored').textContent;
+  const box = () => screen.getByLabelText(/Purchase Price/i);
+
+  it('renders no checkbox', () => {
+    render(<Cost />);
+    expect(screen.queryByRole('checkbox'), 'a checkbox is still rendered').toBeNull();
+    expect(screen.getByText(/Enter the all-in price/i)).toBeInTheDocument();
+  });
+
+  it('treats what you type as the all-in figure', () => {
+    // 1200 at 10+10% -> base 1000. Storing 1200 as the base would overstate
+    // cost and understate profit on every sale of the item.
+    render(<Cost />);
+    fireEvent.change(box(), { target: { value: '1200' } });
+    expect(stored()).toBe('1000');
+  });
+
+  it('does not zero an existing cost when it mounts', () => {
+    // `draft` starts empty while `value` holds the real base, so without
+    // seeding it from `value` the re-derive effect computes a base from
+    // nothing and writes 0 — wiping the cost of every item opened for edit.
+    render(<Cost initial="1000" />);
+    expect(stored(), 'the stored cost was overwritten on mount').toBe('1000');
+  });
+
+  it('shows the existing cost as its all-in figure', () => {
+    render(<Cost initial="1000" />);
+    expect(box().value).toBe('1200');     // 1000 x 1.20
+  });
+
+  it('re-derives the base when the GST rate changes', () => {
+    const { rerender } = render(<Cost initial="1000" />);
+    fireEvent.change(box(), { target: { value: '1200' } });
+    expect(stored()).toBe('1000');
+    rerender(<Cost initial="1000" cgst="2.5" sgst="2.5" />);
+  });
+
+  it('still shows the breakdown', () => {
+    render(<Cost initial="1000" />);
+    expect(screen.getByText(/GST is taken out of the/i)).toBeInTheDocument();
+    expect(screen.getByText(/Base price \(excl\. GST\)/i)).toBeInTheDocument();
   });
 });

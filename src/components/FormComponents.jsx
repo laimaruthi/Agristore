@@ -571,16 +571,29 @@ export function InclusivePriceField({
   disabled = false,
   /**
    * Opt in to remembering the toggle on this device. Fields sharing a key
-   * share one memory — the cost fields on Items and Purchases are the same
-   * question ("are my supplier bills quoted all-in?") asked twice.
+   * share one memory.
    *
    * Per-device rather than per-store: it describes how THIS person enters
    * data, and it keeps a data-entry convenience out of the settings record
    * that invoices are printed from.
+   *
+   * Ignored when `alwaysInclusive` is set — there is no choice left to
+   * remember.
    */
   rememberKey,
+  /**
+   * The figure typed here is ALWAYS tax-inclusive, and no checkbox is shown.
+   *
+   * Used for cost prices: a supplier's bill quotes one all-in number, so
+   * asking every time was a question with a standing answer. What gets
+   * STORED is unchanged — still the tax-exclusive base, because profit and
+   * COGS are computed from it.
+   */
+  alwaysInclusive = false,
 }) {
-  const [inclusive, setInclusive] = useState(() => readRemembered(rememberKey));
+  const [inclusive, setInclusive] = useState(
+    () => alwaysInclusive || readRemembered(rememberKey)
+  );
 
   // What the user literally typed while in inclusive mode. Kept separate from
   // `value` because the derived base is rounded to paise — echoing it back
@@ -591,7 +604,7 @@ export function InclusivePriceField({
   // render and overwrite a real stored price with 0 — which is what the Edit
   // Item dialog would have done to every cost the moment this was remembered.
   const [draft, setDraft] = useState(() =>
-    readRemembered(rememberKey) && num(value) > 0
+    (alwaysInclusive || readRemembered(rememberKey)) && num(value) > 0
       ? String(round2(inclusiveFromExclusive(value, cgst, sgst)))
       : ""
   );
@@ -645,16 +658,29 @@ export function InclusivePriceField({
         disabled={disabled}
         readOnly={disabled}
       />
-      <label className="flex items-center gap-2 mt-1.5 cursor-pointer select-none">
-        <input
-          type="checkbox"
-          checked={inclusive}
-          onChange={(e) => toggle(e.target.checked)}
-          disabled={disabled}
-          className="accent-emerald-500 w-3.5 h-3.5 disabled:opacity-40"
-        />
-        <span className="text-xs text-emerald-400/70">{toggleLabel}</span>
-      </label>
+      {/* No checkbox when the answer is fixed. A control with one possible
+          value is a question nobody needs asked; the line below states the
+          rule instead, so the figures in the panel are still explained. */}
+      {alwaysInclusive ? (
+        /* One line, not two. The no-GST hint below says "Set CGST / SGST to
+           split this price", and with the rates sitting directly underneath
+           both fields, printing that under each column was the same sentence
+           twice across the dialog. Folded into this line instead. */
+        <p className="text-xs text-emerald-400/70 mt-1.5">
+          Enter the all-in price{hasGst ? " — GST is taken out of it." : ". Set CGST / SGST to split it."}
+        </p>
+      ) : (
+        <label className="flex items-center gap-2 mt-1.5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={inclusive}
+            onChange={(e) => toggle(e.target.checked)}
+            disabled={disabled}
+            className="accent-emerald-500 w-3.5 h-3.5 disabled:opacity-40"
+          />
+          <span className="text-xs text-emerald-400/70">{toggleLabel}</span>
+        </label>
+      )}
       {/* The breakdown is shown in both directions — typing a base price and
           wanting to know the shelf price is just as common as the reverse. */}
       {hasGst && (
@@ -677,11 +703,13 @@ export function InclusivePriceField({
           </div>
         </div>
       )}
-      {!hasGst && (
+      {!hasGst && !alwaysInclusive && (
         /* No direction in this sentence. It is shown under BOTH price fields,
            and "below" was simply wrong for the one that sits under the
            CGST/SGST inputs rather than above them. A hint that names a
-           direction also goes stale the next time the form is reordered. */
+           direction also goes stale the next time the form is reordered.
+           Suppressed for an always-inclusive field, which folds the same
+           instruction into its own line above. */
         <p className="mt-1.5 text-xs text-emerald-500/50">
           Set CGST / SGST to split this price.
         </p>
