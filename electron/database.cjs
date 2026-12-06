@@ -273,47 +273,125 @@ function initDatabase() {
   }
 }
 
+// ── Schema versioning ─────────────────────────────────────────────────────────
+// SQLite carries a writable integer in its header, `PRAGMA user_version`, which
+// is ours to use. Before this, migrations were a list of ad-hoc ALTER TABLE
+// statements re-run on every launch, each one re-deriving whether it had
+// already been applied by inspecting PRAGMA table_info. That works while every
+// step is additive and cheap to re-check — and stops working the moment one
+// isn't: a step that rewrites rows, drops a column, or backfills a value cannot
+// tell "already done" from "not needed" by looking at the schema alone.
+//
+// The marker makes the question answerable. Each migration declares the version
+// it brings the database TO, and runs only when the stored version is lower.
+//
+// Rules for adding one:
+//   1. Append to MIGRATIONS. Never renumber or edit a released entry — someone
+//      has already run it, and their stored version says so.
+//   2. Bump SCHEMA_VERSION to match the highest entry.
+//   3. Keep it idempotent anyway. Belt and braces: a database restored from a
+//      backup taken mid-upgrade can arrive with a version that disagrees with
+//      its own shape.
+const SCHEMA_VERSION = 1;
+
+const MIGRATIONS = [
+  {
+    version: 1,
+    name: 'baseline: password_hash + per-table data column',
+    // Everything that was previously re-run on every launch. Existing
+    // databases are all at version 0 and have ALREADY had these applied, so
+    // this must stay a no-op against a current schema — which it is, because
+    // each step checks for the column first. That is what lets a live
+    // database be stamped to 1 without touching a single row.
+    up() {
+      const userCols = db.prepare("PRAGMA table_info(users)").all();
+      const hasOldPwd = userCols.some((c) => c.name === 'password');
+      const hasNewPwd = userCols.some((c) => c.name === 'password_hash');
+
+      if (hasOldPwd && !hasNewPwd) {
+        try {
+          db.exec("ALTER TABLE users RENAME COLUMN password TO password_hash");
+          console.log('✅ Migrated users.password → password_hash');
+        } catch (e) {
+          db.exec("ALTER TABLE users ADD COLUMN password_hash TEXT");
+          db.exec("UPDATE users SET password_hash = password WHERE password_hash IS NULL");
+          console.log('✅ Added users.password_hash (copied from password)');
+        }
+      } else if (!hasNewPwd) {
+        db.exec("ALTER TABLE users ADD COLUMN password_hash TEXT");
+        console.log('✅ Added users.password_hash column');
+      }
+
+      // Records are stored losslessly as JSON in `data` (the typed columns are
+      // best-effort, for indexes). This makes writes tolerant of any object
+      // shape (camelCase fields, nested arrays like payments/items, new
+      // fields) instead of throwing "no such column" and wiping data on
+      // restore.
+      for (const tableName of Object.keys(TABLES)) {
+        const cols = db.prepare(`PRAGMA table_info(${tableName})`).all();
+        if (!cols.some((c) => c.name === 'data')) {
+          db.exec(`ALTER TABLE ${tableName} ADD COLUMN data TEXT`);
+          console.log(`✅ Added ${tableName}.data column`);
+        }
+      }
+    },
+  },
+];
+
+function getSchemaVersion() {
+  const r = db.pragma('user_version', { simple: true });
+  return Number(r) || 0;
+}
+
 /**
- * Run migrations to upgrade existing databases to the latest schema.
- * Safe to run on every startup — each step checks current state first.
+ * Bring the database up to SCHEMA_VERSION.
+ *
+ * Each migration runs inside its own transaction WITH the version stamp, so a
+ * crash or a failure part-way leaves the version unchanged and the step is
+ * retried on the next launch. There is no half-migrated state to land in.
  */
 function runMigrations() {
   try {
-    // ── Migration: users.password → users.password_hash ──────────────────────
-    const userCols = db.prepare("PRAGMA table_info(users)").all();
-    const hasOldPwd = userCols.some(c => c.name === 'password');
-    const hasNewPwd = userCols.some(c => c.name === 'password_hash');
+    const current = getSchemaVersion();
 
-    if (hasOldPwd && !hasNewPwd) {
-      // SQLite 3.25+ supports RENAME COLUMN
-      try {
-        db.exec("ALTER TABLE users RENAME COLUMN password TO password_hash");
-        console.log('✅ Migrated users.password → password_hash');
-      } catch (e) {
-        // Fallback: add new column and copy values
-        db.exec("ALTER TABLE users ADD COLUMN password_hash TEXT");
-        db.exec("UPDATE users SET password_hash = password WHERE password_hash IS NULL");
-        console.log('✅ Added users.password_hash (copied from password)');
-      }
-    } else if (!hasNewPwd) {
-      db.exec("ALTER TABLE users ADD COLUMN password_hash TEXT");
-      console.log('✅ Added users.password_hash column');
+    // A database written by a NEWER build. Its extra columns are invisible to
+    // this one, and `put()` rewrites a whole row — so a column we cannot see
+    // would be written back as NULL. Nothing is migrated and nothing is
+    // stamped; the warning is loud because the fix is to update the app, not
+    // to keep using it.
+    if (current > SCHEMA_VERSION) {
+      console.warn(
+        `⚠️ Database schema v${current} is NEWER than this build understands ` +
+        `(v${SCHEMA_VERSION}). It was written by a later version of AgriStore. ` +
+        `Update the app — continuing may drop fields this build cannot see.`
+      );
+      _columnCache = {};
+      return;
     }
 
-    // ── Migration: ensure every table has a `data` JSON column ───────────────
-    // Records are stored losslessly as JSON in `data` (the typed columns are
-    // best-effort, for indexes). This makes writes tolerant of any object shape
-    // (camelCase fields, nested arrays like payments/items, new fields) instead
-    // of throwing "no such column" and wiping data on restore.
-    for (const tableName of Object.keys(TABLES)) {
-      const cols = db.prepare(`PRAGMA table_info(${tableName})`).all();
-      if (!cols.some((c) => c.name === 'data')) {
-        db.exec(`ALTER TABLE ${tableName} ADD COLUMN data TEXT`);
-        console.log(`✅ Added ${tableName}.data column`);
-      }
+    const pending = MIGRATIONS.filter((m) => m.version > current);
+    if (!pending.length) {
+      console.log(`✅ Database schema v${current} is current`);
+      _columnCache = {};
+      return;
+    }
+
+    for (const m of pending) {
+      // The stamp rides along inside the transaction. Committing the work
+      // without the version — or the version without the work — is the one
+      // outcome a migration system must never produce.
+      const apply = db.transaction(() => {
+        m.up();
+        db.pragma(`user_version = ${m.version}`);
+      });
+      apply();
+      console.log(`✅ Migrated database to v${m.version} (${m.name})`);
     }
     _columnCache = {};
   } catch (err) {
+    // Unchanged policy: a shop must still be able to open its till. The
+    // transaction above means the failure left no partial change, and the
+    // version was not advanced, so the step runs again next launch.
     console.warn('⚠️ Migration warning:', err.message);
   }
 }
@@ -695,7 +773,11 @@ function checkHealth() {
       stores: {}, 
       totalRecords: 0,
       dbPath: dbPath,
-      dbSize: 0
+      dbSize: 0,
+      // Reported so a support question ("why is this field missing?") can be
+      // answered by looking, instead of guessing which build wrote the file.
+      schemaVersion: getSchemaVersion(),
+      expectedSchemaVersion: SCHEMA_VERSION
     };
     
     // Get database file size
@@ -862,5 +944,7 @@ module.exports = {
   createBackup,
   restoreFromBackup,
   getDatabasePath,
+  getSchemaVersion,
+  SCHEMA_VERSION,
   closeDatabase
 };
