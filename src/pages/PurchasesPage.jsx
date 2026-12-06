@@ -521,7 +521,7 @@ export default function PurchasesPage({
               <Input label="Item Name *" value={newItemForm.name} onChange={(e) => setNewItemForm((p) => ({ ...p, name: e.target.value }))} placeholder="Purchase item name" />
               <CategoryField value={newItemForm.category} onChange={pickPurchaseCategory} categories={safePurchaseCategories} onAddCategory={onAddPurchaseCategory} categoryGst={categoryGst} setCategoryGst={setCategoryGst} label="Category" />
               <div className="grid grid-cols-2 gap-3 items-start">
-                <InclusivePriceField label="Purchase Price (₹)" value={newItemForm.price} onChange={(v) => setNewItemForm((p) => ({ ...p, price: v }))} cgst={newItemForm.cgst} sgst={newItemForm.sgst} toggleLabel="This cost includes GST" rememberKey="cost" />
+                <InclusivePriceField label="Purchase Price (₹)" value={newItemForm.price} onChange={(v) => setNewItemForm((p) => ({ ...p, price: v }))} cgst={newItemForm.cgst} sgst={newItemForm.sgst} alwaysInclusive />
                 <Input label="Discount %" type="number" value={newItemForm.discount} onChange={(e) => setNewItemForm((p) => ({ ...p, discount: e.target.value }))} placeholder="0" />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -948,7 +948,7 @@ export default function PurchasesPage({
               <Input label="Item Name *" value={newItemForm.name} onChange={(e) => setNewItemForm((p) => ({ ...p, name: e.target.value }))} placeholder="Purchase item name" />
               <CategoryField value={newItemForm.category} onChange={pickPurchaseCategory} categories={safePurchaseCategories} onAddCategory={onAddPurchaseCategory} categoryGst={categoryGst} setCategoryGst={setCategoryGst} label="Category" />
               <div className="grid grid-cols-2 gap-3 items-start">
-                <InclusivePriceField label="Purchase Price (₹)" value={newItemForm.price} onChange={(v) => setNewItemForm((p) => ({ ...p, price: v }))} cgst={newItemForm.cgst} sgst={newItemForm.sgst} toggleLabel="This cost includes GST" rememberKey="cost" />
+                <InclusivePriceField label="Purchase Price (₹)" value={newItemForm.price} onChange={(v) => setNewItemForm((p) => ({ ...p, price: v }))} cgst={newItemForm.cgst} sgst={newItemForm.sgst} alwaysInclusive />
                 <Input label="Discount %" type="number" value={newItemForm.discount} onChange={(e) => setNewItemForm((p) => ({ ...p, discount: e.target.value }))} placeholder="0" />
               </div>
               <div className="grid grid-cols-2 gap-3">

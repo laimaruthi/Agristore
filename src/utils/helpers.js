@@ -69,9 +69,30 @@ export const documentTotals = (items = []) => {
 export const documentFigures = (doc) => {
   const computed = documentTotals(doc?.items);
   const storedTotal = num(doc?.total);
+
   if (doc?.roundOff === undefined || doc?.roundOff === null) {
-    return { ...computed, payable: storedTotal || computed.total, roundOff: 0, legacy: true };
+    // ── Legacy document: saved before roundOff was recorded ──────────────────
+    // `payable` is the figure the customer was actually billed, so it comes
+    // from the stored total. The line figures are recomputed. Those two can
+    // differ by paise, because the stored total was rounded to the rupee when
+    // the bill was raised.
+    //
+    // This used to report roundOff: 0 regardless, which made the document
+    // contradict itself — INV-002 printed lines summing to ₹999.99 under a
+    // stated payable of ₹1,000.00, with a round-off line reading zero. A tax
+    // invoice has to add up; the round-off row exists precisely to carry this
+    // difference, so derive it instead of claiming there isn't one.
+    const payable = storedTotal || computed.total;
+    const lineSum = round2(num(computed.subtotal) + num(computed.totalTax));
+    const gap = round2(payable - lineSum);
+
+    // Only a sub-rupee gap is rounding. Anything larger is a real discrepancy
+    // — an edited total, a line removed after the fact — and labelling it
+    // "round off" would disguise it. Those stay visible rather than absorbed.
+    const roundOff = Math.abs(gap) < 1 ? gap : 0;
+    return { ...computed, payable, roundOff, legacy: true };
   }
+
   return { ...computed, payable: storedTotal, roundOff: num(doc.roundOff), legacy: false };
 };
 

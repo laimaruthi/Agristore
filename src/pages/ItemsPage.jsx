@@ -630,11 +630,18 @@ export function ItemsPage({
   // The same thing for the cost price, which is also stored net of GST because
   // profit is computed from it. Kept as its own draft so typing in one column
   // never moves the figure in the other.
+  // The cost column is ALWAYS tax-inclusive — a supplier's bill quotes one
+  // all-in number — so it does not follow the checkbox above, which now
+  // governs the sales price only. Leaving it on the checkbox would make the
+  // same "Purchase ₹" column mean one thing here and another on the
+  // single-item form. What is stored is unchanged: the tax-exclusive base.
   const bulkRowCosted = (row, draft) => {
     const typed = draft ?? row.purchaseDraft ?? row.purchasePrice;
-    return bulkPriceIncl
-      ? { ...row, purchaseDraft: typed, purchasePrice: String(round2(exclusiveFromInclusive(typed, row.cgst, row.sgst))) }
-      : { ...row, purchaseDraft: typed, purchasePrice: String(typed) };
+    return {
+      ...row,
+      purchaseDraft: typed,
+      purchasePrice: String(round2(exclusiveFromInclusive(typed, row.cgst, row.sgst))),
+    };
   };
 
   // Flip the whole Price column. Each row's figure is carried across rather
@@ -643,7 +650,9 @@ export function ItemsPage({
     setBulkRows((p) => p.map((r) => ({
       ...r,
       priceDraft: String(on ? round2(inclusiveFromExclusive(r.price, r.cgst, r.sgst)) : round2(num(r.price))),
-      purchaseDraft: String(on ? round2(inclusiveFromExclusive(r.purchasePrice, r.cgst, r.sgst)) : round2(num(r.purchasePrice))),
+      // The cost column does not follow this checkbox, so its draft stays the
+      // all-in figure either way.
+      purchaseDraft: String(round2(inclusiveFromExclusive(r.purchasePrice, r.cgst, r.sgst))),
     })));
     setBulkPriceIncl(on);
   };
@@ -996,7 +1005,7 @@ export function ItemsPage({
 
       {/* Add / Edit Modal */}
       {(modal === "add" || modal === "edit") && (
-        <Modal title={modal === "add" ? "Add Item" : "Edit Item"} onClose={() => setModal(null)}>
+        <Modal wide title={modal === "add" ? "Add Item" : "Edit Item"} onClose={() => setModal(null)}>
           <div className="space-y-3">
             {/* Image upload */}
             <div>
@@ -1060,17 +1069,27 @@ export function ItemsPage({
                 onChange={(v) => setForm((p) => ({ ...p, purchasePrice: v }))}
                 cgst={form.cgst}
                 sgst={form.sgst}
-                hint="Cost price for profit calculation"
-                toggleLabel="This cost includes GST"
-                rememberKey="cost"
+                alwaysInclusive
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            {/* Three columns for the short fields. Two columns left HSN alone
+                beside an empty cell, and made the dialog taller than most
+                laptop screens — the Save bar had to be pinned to stay
+                reachable. Each of these is a number or a short code, so a
+                narrower column costs nothing. */}
+            <div className="grid grid-cols-3 gap-3">
               <Input label="CGST (%)" type="number" value={form.cgst} onChange={ff("cgst")} placeholder="0" hint="e.g. 9 for 9%" />
               <Input label="SGST (%)" type="number" value={form.sgst} onChange={ff("sgst")} placeholder="0" hint="e.g. 9 for 9%" />
+              <Input label="Discount (%)" type="number" value={form.discount} onChange={ff("discount")} placeholder="0" hint="On the sales price" />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Input label="Discount (%)" type="number" value={form.discount} onChange={ff("discount")} placeholder="0" hint="Applied to the sales price" />
+            <div className="grid grid-cols-3 gap-3 items-start">
+              <Input
+                label="HSN Code"
+                value={form.hsnCode || ""}
+                onChange={(e) => setForm((p) => ({ ...p, hsnCode: e.target.value }))}
+                placeholder="e.g. 3102"
+                hint="GST HSN code"
+              />
               <div>
                 <label className="block text-xs font-semibold text-emerald-400/70 uppercase tracking-wide mb-1">Unit</label>
                 <select
@@ -1081,46 +1100,30 @@ export function ItemsPage({
                   {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
               </div>
+              <div>
+                <label className="block text-xs font-semibold text-emerald-400/70 uppercase tracking-wide mb-1">
+                  Expiry Date <span className="text-emerald-600/40 font-normal normal-case">(optional)</span>
+                </label>
+                <input
+                  type="date"
+                  value={form.expiryDate || ""}
+                  onChange={(e) => setForm((p) => ({ ...p, expiryDate: e.target.value }))}
+                  className="w-full border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/30"
+                />
+                {form.expiryDate && (() => {
+                  const es = expiryStatus(form.expiryDate);
+                  if (!es) return null;
+                  return (
+                    <p className={`text-xs mt-1 font-semibold ${es.text}`}>
+                      {es.days < 0 ? "⛔ Already expired!" : es.days <= 60 ? `⚠️ Expires in ${es.days} days` : `✓ ${es.days} remaining`}
+                    </p>
+                  );
+                })()}
+              </div>
             </div>
-
-            {/* HSN pairs with the stock row below rather than keeping a
-                column to itself. */}
-            <div className="grid grid-cols-2 gap-3">
-              <Input 
-                label="HSN Code" 
-                value={form.hsnCode || ""} 
-                onChange={(e) => setForm((p) => ({ ...p, hsnCode: e.target.value }))} 
-                placeholder="e.g. 3102" 
-                hint="GST HSN code"
-              />
-            </div>
-            {/* Stock levels sit after the pricing block: they are a different
-                kind of fact about the item, and they used to separate the GST
-                toggle from the CGST/SGST inputs it depends on. */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <Input label="Current Stock" type="number" value={form.stock} onChange={ff("stock")} placeholder="0" />
               <Input label="Min Stock Limit" type="number" value={form.minStock} onChange={ff("minStock")} placeholder="0" />
-            </div>
-            {/* Expiry Date */}
-            <div>
-              <label className="block text-xs font-semibold text-emerald-400/70 uppercase tracking-wide mb-1">
-                Expiry Date <span className="text-emerald-600/40 font-normal normal-case">(optional)</span>
-              </label>
-              <input
-                type="date"
-                value={form.expiryDate || ""}
-                onChange={(e) => setForm((p) => ({ ...p, expiryDate: e.target.value }))}
-                className="w-full border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/30"
-              />
-              {form.expiryDate && (() => {
-                const es = expiryStatus(form.expiryDate);
-                if (!es) return null;
-                return (
-                  <p className={`text-xs mt-1 font-semibold ${es.text}`}>
-                    {es.days < 0 ? "⛔ Already expired!" : es.days <= 60 ? `⚠️ Expires in ${es.days} days` : `✓ ${es.days} remaining`}
-                  </p>
-                );
-              })()}
             </div>
             {/* Error Message */}
             {formError && (
@@ -1170,7 +1173,7 @@ export function ItemsPage({
                 className="accent-emerald-500 w-3.5 h-3.5"
               />
               <span className="text-xs text-emerald-400/70">
-                Prices below include GST — the base price is worked out per row
+                Sales prices below include GST — the base price is worked out per row
               </span>
             </label>
             {/* The GST slabs, offered as a datalist rather than a fixed select:
@@ -1185,7 +1188,7 @@ export function ItemsPage({
                   <tr>
                     {["Name *", "Category", "GST %", "HSN", "Unit",
                       bulkPriceIncl ? "Price (incl. GST)" : "Price",
-                      "Disc%", "Stock", "Min", "Purchase ₹", "Expiry", ""].map((h) => (
+                      "Disc%", "Stock", "Min", "Purchase ₹ (incl. GST)", "Expiry", ""].map((h) => (
                       <th key={h} className="text-left px-2 py-2 text-xs font-bold t-muted whitespace-nowrap">{h}</th>
                     ))}
                   </tr>

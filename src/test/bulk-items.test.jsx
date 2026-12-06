@@ -91,7 +91,9 @@ describe('bulk item entry carries the GST fields', () => {
       name: 'Urea 50kg',
       hsnCode: '3102',
       unit: 'Bag',
-      purchasePrice: 240,
+      // 240 typed is the ALL-IN cost: the column is always tax-inclusive, so
+      // 240 / 1.05 is stored. The displayed figure stays 240.
+      purchasePrice: 228.57,
       expiryDate: '2027-06-30',
       cgst: 2.5,
       sgst: 2.5,
@@ -206,5 +208,31 @@ describe('the GST % box shows what was typed', () => {
     fireEvent.change(gstBox(), { target: { value: gstBox().value } });
     expect(gstBox().value, 'the rate shrank on a second edit').toBe('18');
     expect(screen.getByText(/CGST 9 \+ SGST 9/)).toBeInTheDocument();
+  });
+});
+
+describe('the bulk cost column is always tax-inclusive', () => {
+  it('divides the typed cost by the row\'s GST rate', () => {
+    // A supplier bill quotes one all-in number, so the cost column does not
+    // follow the "Sales prices below include GST" checkbox above it. Storing
+    // the typed figure as the base would overstate cost and understate profit
+    // on every sale of the item.
+    const { setItems } = renderItems();
+    fireEvent.change(screen.getAllByPlaceholderText('Item name')[0], { target: { value: 'DAP' } });
+    fireEvent.change(screen.getAllByLabelText(/Total GST % for row/)[0], { target: { value: '18' } });
+    fireEvent.change(screen.getAllByLabelText(/Purchase price for row/)[0], { target: { value: '1180' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save 1 Items/i }));
+    expect(Number(savedRows(setItems)[0].purchasePrice)).toBeCloseTo(1000, 2);
+  });
+
+  it('is unaffected by the sales-price checkbox', () => {
+    // Ticking it must change the PRICE column only.
+    const { setItems } = renderItems();
+    fireEvent.change(screen.getAllByPlaceholderText('Item name')[0], { target: { value: 'Potash' } });
+    fireEvent.change(screen.getAllByLabelText(/Total GST % for row/)[0], { target: { value: '18' } });
+    fireEvent.change(screen.getAllByLabelText(/Purchase price for row/)[0], { target: { value: '1180' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Sales prices below include GST/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save 1 Items/i }));
+    expect(Number(savedRows(setItems)[0].purchasePrice)).toBeCloseTo(1000, 2);
   });
 });
