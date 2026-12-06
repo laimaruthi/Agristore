@@ -472,3 +472,32 @@ export function compressImage(file, maxWidth = 200, quality = 0.6) {
     img.src = URL.createObjectURL(file);
   });
 }
+
+// ── Goods receipt ─────────────────────────────────────────────────────────────
+// A purchase line is stock the shop has agreed to buy. It becomes real stock
+// when it is RECEIVED, which is a separate event from recording the bill.
+//
+// Legacy data carries no `received` flag at all, and every one of those lines
+// was credited to stock the moment its purchase was saved — that was the old
+// behaviour. So `undefined` means received, and only an explicit `false` means
+// awaiting delivery. That is the backfill: no migration to run, and no
+// historical purchase suddenly reappearing as outstanding.
+
+/** Has this purchase line physically arrived? */
+export const lineReceived = (line) => line?.received !== false;
+
+/** Receipt progress for a whole purchase. */
+export const receiptStatus = (purchase) => {
+  const lines = Array.isArray(purchase?.items) ? purchase.items : [];
+  const received = lines.filter(lineReceived).length;
+  return {
+    total: lines.length,
+    received,
+    pending: lines.length - received,
+    complete: lines.length > 0 && received === lines.length,
+  };
+};
+
+/** Purchases still waiting on some or all of their goods. */
+export const pendingReceipts = (purchases = []) =>
+  purchases.filter((p) => receiptStatus(p).pending > 0);

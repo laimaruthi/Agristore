@@ -3,71 +3,44 @@
 // sidebar trip first: start a new document, act on a stock/payment warning,
 // and find a record. All three now work from any page.
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useDismissable, menuArrowKeys } from "../hooks/useDismissable";
 import { Icon } from "./Icon";
 import { fmtCurrency, num } from "../utils/helpers";
-import { can } from "../utils/permissions";
 
 const PANEL =
-  "absolute right-0 mt-2 rounded-xl border t-border modal-bg shadow-xl z-50 p-1.5";
+  "absolute right-0 mt-2 rounded-xl border t-border modal-bg shadow-xl z-50 p-1.5 anim-drop";
 const ITEM =
   "w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg " +
   "text-left transition-all focus:outline-none t-secondary hover:opacity-80";
 
 // ── Quick create ─────────────────────────────────────────────────────────────
-export function QuickCreateMenu({ user, setPage, onNewInvoice }) {
-  const { open, close, toggle, rootRef, triggerRef } = useDismissable();
-  const panelRef = useRef(null);
-
-  // Staff can raise invoices and add customers/items; the restricted pages
-  // aren't offered here any more than they are in the sidebar.
-  const actions = [
-    // Split B2C / B2B, matching the two buttons on the Invoices page. The
-    // distinction decides the numbering series and whether a buyer GSTIN is
-    // demanded, so it has to be chosen up front rather than discovered after
-    // the line items are in.
-    { id: "invoice-b2c", label: "New B2C Invoice", icon: "invoice", run: () => onNewInvoice(false) },
-    { id: "invoice-b2b", label: "New B2B Invoice", icon: "store", run: () => onNewInvoice(true) },
-    { id: "items", label: "New Item", icon: "package", run: () => setPage("items") },
-    { id: "customers", label: "New Customer", icon: "users", run: () => setPage("customers") },
-    ...(can(user, "purchases")
-      ? [{ id: "purchases", label: "New Purchase", icon: "cart", run: () => setPage("purchases") }]
-      : []),
-  ];
-
+/**
+ * Create a B2C invoice, straight from the header.
+ *
+ * This was a "+ New" dropdown offering five destinations — B2C invoice, B2B
+ * invoice, item, customer, purchase. Four of those were just links to pages
+ * that already have their own prominent create button, so the menu mostly
+ * added a click to reach them. Raising a counter sale is the one thing done
+ * constantly, so it is now the button itself: one press, no menu.
+ *
+ * B2C specifically. The B2C/B2B split decides the numbering series and
+ * whether a buyer GSTIN is demanded, so it cannot be inferred later; B2B is
+ * raised from the Invoices page, where the choice is explicit.
+ */
+export function NewInvoiceButton({ onNewInvoice }) {
   return (
-    <div className="relative" ref={rootRef}>
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={toggle}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold text-white t-btn-grad shadow-sm hover:opacity-90 transition-all"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label="Create new"
-      >
-        <span aria-hidden="true">+</span>
-        <span className="hidden md:inline">New</span>
-        <span className={`text-[9px] transition-all ${open ? "rotate-180" : ""}`} aria-hidden="true">▼</span>
-      </button>
-      {open && (
-        <div ref={panelRef} role="menu" aria-label="Create new" onKeyDown={menuArrowKeys(panelRef)} className={`${PANEL} w-52`}>
-          {actions.map((a) => (
-            <button
-              key={a.id}
-              role="menuitem"
-              type="button"
-              onClick={() => { close(false); a.run(); }}
-              className={ITEM}
-            >
-              <Icon name={a.icon} size={16} />
-              <span>{a.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <button
+      type="button"
+      onClick={() => onNewInvoice(false)}
+      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white t-btn-grad shadow-sm hover:opacity-90 active:scale-95 transition-all"
+    >
+      <span aria-hidden="true">+</span>
+      {/* The full label when there is room; the header gives it up first on a
+          narrow window, and the aria-label carries the meaning regardless. */}
+      <span className="hidden lg:inline">Create B2C Invoice</span>
+      <span className="lg:hidden">Invoice</span>
+    </button>
   );
 }
 
@@ -79,6 +52,26 @@ export function AlertsBell({ lowStock, expiring, overdue, setPage, setItemsStock
   const { open, close, toggle, rootRef, triggerRef } = useDismissable();
   const panelRef = useRef(null);
   const total = lowStock + expiring + overdue;
+
+  // ── Ring on arrival ──
+  // The bell swings and the badge pops when the count GOES UP — stock running
+  // out, a payment falling overdue. It deliberately does not ring when the
+  // count falls: clearing an alert is good news and does not need chasing.
+  // The class is removed when the animation ends so the next increase can
+  // re-trigger it; without that, re-adding a class the element already has is
+  // a no-op and the bell only ever rings once per session.
+  const prevTotal = useRef(total);
+  const [ringing, setRinging] = useState(false);
+  useEffect(() => {
+    const rose = total > prevTotal.current;
+    prevTotal.current = total;
+    if (!rose) return undefined;
+    setRinging(true);
+    // Timer rather than animationend: animations do not advance on a hidden
+    // window, and a bell stuck mid-swing would never reset.
+    const t = setTimeout(() => setRinging(false), 900);
+    return () => clearTimeout(t);
+  }, [total]);
 
   const rows = [
     {
@@ -100,28 +93,57 @@ export function AlertsBell({ lowStock, expiring, overdue, setPage, setItemsStock
         aria-expanded={open}
         aria-label={total > 0 ? `Alerts: ${total} needing attention` : "Alerts: nothing needs attention"}
       >
-        <span aria-hidden="true">🔔</span>
+        {/* Three states, deliberately distinct:
+              ringing  — the count just went UP (a hard swing, once)
+              waiting  — alerts are outstanding (a slow nudge every few
+                         seconds, so the bell keeps asking without becoming
+                         something you have to look away from)
+              still    — nothing wrong, and the bell says nothing at all */}
+        <span
+          className={`bell-glyph ${ringing ? "bell-ring" : total > 0 ? "bell-waiting" : ""}`}
+          aria-hidden="true"
+        >🔔</span>
         {total > 0 && (
-          <span
-            className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center tabular"
-            aria-hidden="true"
-          >
-            {total > 99 ? "99+" : total}
-          </span>
+          <>
+            {/* Two rings, doing different jobs.
+                bell-pulse  fires once, on the moment the count RISES.
+                bell-halo   keeps going for as long as anything is
+                            outstanding, so an alert that nobody has dealt
+                            with carries on asking rather than going quiet
+                            after its first announcement. */}
+            {ringing && <span className="bell-pulse" aria-hidden="true" />}
+            <span className="bell-halo" aria-hidden="true" />
+            <span
+              key={total}
+              className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center tabular bell-badge ${ringing ? "bell-badge-pop" : ""}`}
+              aria-hidden="true"
+            >
+              {total > 99 ? "99+" : total}
+            </span>
+          </>
         )}
       </button>
       {open && (
         <div ref={panelRef} role="menu" aria-label="Alerts" onKeyDown={menuArrowKeys(panelRef)} className={`${PANEL} w-64`}>
           {rows.length === 0 ? (
-            <div className="px-3 py-4 text-sm t-muted text-center">Nothing needs attention ✓</div>
+            <div className="px-3 py-4 text-sm t-muted text-center alert-row" style={{ animationDelay: "60ms" }}>Nothing needs attention ✓</div>
           ) : (
-            rows.map((r) => (
-              <button key={r.id} role="menuitem" type="button" onClick={() => { close(false); r.run(); }} className={`${ITEM} justify-between`}>
+            rows.map((r, i) => (
+              <button
+                key={r.id}
+                role="menuitem"
+                type="button"
+                onClick={() => { close(false); r.run(); }}
+                // The rows arrive behind the panel rather than with it, so the
+                // eye lands on the panel and then reads down the list.
+                style={{ animationDelay: `${60 + i * 55}ms` }}
+                className={`${ITEM} justify-between alert-row`}
+              >
                 <span className="flex items-center gap-2.5">
-                  <span aria-hidden="true">{r.icon}</span>
+                  <span aria-hidden="true" className="alert-icon">{r.icon}</span>
                   <span>{r.label}</span>
                 </span>
-                <span className={`font-bold tabular ${r.tone}`}>{r.count}</span>
+                <span className={`font-bold tabular alert-count ${r.tone}`}>{r.count}</span>
               </button>
             ))
           )}

@@ -2,6 +2,9 @@
  * Invoices Page - Sales invoicing, payment tracking
  */
 import { useState, useMemo, useRef, useEffect } from "react";
+import TransactionSuccess from "../components/TransactionSuccess";
+import ThankYouNote from "../components/ThankYouNote";
+import PaidStamp from "../components/PaidStamp";
 import * as XLSX from "xlsx";
 import { 
   Modal, Input, Btn, Badge, useToast, 
@@ -13,6 +16,8 @@ import { Pagination } from "../components/Pagination";
 import { EmptyState } from "../components/LoadingStates";
 import { usePagination, useDebouncedValue } from "../hooks";
 import riceIcon from "../assets/sheaf-of-rice.png";
+import PageStats from "../components/PageStats";
+import { monthOverMonth, formatDelta } from "../utils/periodStats";
 import DocWatermark from "../components/DocWatermark";
 import {
   fmtCurrency, fmtDate, fmtDateTime, today, nowTimestamp,
@@ -124,6 +129,36 @@ export default function InvoicesPage({
     if (!canEditInvoice) { showToast("Only a manager can edit a saved invoice", "error"); return; }
     setEditInv(inv); setEditDate(inv.date); setEditPaid(String(inv.paidAmount || 0));
   };
+  // The celebration that plays after an invoice is raised. Holding the detail
+  // here rather than a bare boolean means the overlay shows the figures of the
+  // invoice that was actually just created, even though the page has already
+  // moved on to its detail view underneath.
+  const [justCreated, setJustCreated] = useState(null);
+
+  /**
+   * Wraps whichever view is being returned, so the overlay renders no matter
+   * which one that is.
+   *
+   * This page returns from three places — create, detail, and the list — and
+   * the overlay was mounted in only the last of them. Saving an invoice
+   * switches the view to `detail`, so the confirmation never appeared at the
+   * moment it was for; it sat in state until you pressed Back and the list
+   * rendered, then played there, describing an invoice you had already left.
+   * Routing every branch through one wrapper means a fourth view cannot
+   * reintroduce the same bug by forgetting to include it.
+   */
+  const withOverlay = (content) => (
+    <>
+      {justCreated && (
+        <TransactionSuccess
+          {...justCreated}
+          onDone={() => setJustCreated(null)}
+        />
+      )}
+      {content}
+    </>
+  );
+
   const saveEditInvoice = () => {
     if (!editInv) return;
     if (!canEditInvoice) { showToast("Only a manager can edit a saved invoice", "error"); setEditInv(null); return; }
@@ -289,7 +324,11 @@ export default function InvoicesPage({
       });
     const custName = customers.find((c) => String(c.id) === String(custId))?.name;
     addActivity(`Invoice ${inv.id} created for ${custName}${paid > 0 ? ` (${invoicePaymentMethod.toUpperCase()} ₹${paid.toLocaleString("en-IN")})` : ""}`, "invoice");
+    // The toast still fires: it is the durable record in the corner, and it is
+    // what a screen reader and anyone who dismissed the overlay will rely on.
+    // The overlay is the moment; the toast is the receipt.
     showToast(`Invoice ${inv.id} created for ${custName}`, "success");
+    setJustCreated({ title: "Invoice created", headline: inv.id, sub: custName, amount: fmtCurrency(inv.total) });
     setPaidAmountInput("");
     setInvoicePaymentMethod("cash");
     setBuyerGstin(""); setGstinTouched(false);
@@ -334,6 +373,21 @@ export default function InvoicesPage({
       return updated;
     }));
     showToast(`Payment ₹${safeAmt.toLocaleString("en-IN")} recorded`, "success");
+    // The balance LEFT is what the customer standing there wants to hear, so
+    // it is the subtitle rather than the amount just taken.
+    const inv = invoices.find((i) => i.id === invoiceId);
+    const left = inv ? Math.max(0, num(inv.total) - (num(inv.paidAmount) + safeAmt)) : null;
+    setJustCreated({
+      title: "Payment received",
+      headline: fmtCurrency(safeAmt),
+      sub: invoiceId,
+      amount: left !== null ? (left > 0 ? `${fmtCurrency(left)} still due` : "Fully paid") : undefined,
+    });
+  };
+
+  const lastPaymentDate = (inv) => {
+    const ps = Array.isArray(inv?.payments) ? inv.payments : [];
+    return ps.length ? ps[ps.length - 1].date : inv?.date;
   };
 
   const printInvoice = () => window.print();
@@ -452,11 +506,18 @@ export default function InvoicesPage({
     const storeAddr = esc(storeInfo?.address || "");
     const storePhone = esc(storeInfo?.phone || "");
     const storeEmail = esc(storeInfo?.email || "");
+    // The unit is not frozen on the line, so it is looked up from the item
+    // master the same way the printed invoice does. On a document somebody
+    // counts goods against, "6" and "6 Bag" are not the same instruction.
+    const unitOf = (l) => esc(items.find((it) => String(it.id) === String(l.itemId))?.unit || "Pcs");
+    const totalQty = inv.items.reduce((sum, l) => sum + (Number(l.qty) || 0), 0);
+    const deliveredCount = inv.items.filter((l) => l.delivered).length;
+
     const rows = inv.items.map((l, i) => `
       <tr>
         <td style="padding:6px;border:1px solid #ccc;text-align:center">${i + 1}</td>
         <td style="padding:6px;border:1px solid #ccc">${esc(l.name)}</td>
-        <td style="padding:6px;border:1px solid #ccc;text-align:center">${esc(l.qty)}</td>
+        <td style="padding:6px;border:1px solid #ccc;text-align:center">${esc(l.qty)} ${unitOf(l)}</td>
         <td style="padding:6px;border:1px solid #ccc;text-align:center">${l.delivered ? "✓ Delivered" : "✗ Pending"}</td>
         <td style="padding:6px;border:1px solid #ccc;text-align:center;font-size:11px">${l.deliveredAt ? esc(fmtDateTime(l.deliveredAt)) : "—"}</td>
       </tr>`).join("");
@@ -498,6 +559,13 @@ export default function InvoicesPage({
           <th style="text-align:center;width:160px">Delivered At</th>
         </tr></thead>
         <tbody>${rows}</tbody>
+        <tfoot><tr>
+          <td colspan="2" style="padding:6px;border:1px solid #ccc;text-align:right;font-weight:bold">Consignment</td>
+          <td style="padding:6px;border:1px solid #ccc;text-align:center;font-weight:bold">${totalQty}</td>
+          <td colspan="2" style="padding:6px;border:1px solid #ccc;text-align:center;font-weight:bold">
+            ${deliveredCount} of ${inv.items.length} line${inv.items.length === 1 ? "" : "s"} delivered
+          </td>
+        </tr></tfoot>
       </table>
       <div class="sig">
         <div>Delivered By</div>
@@ -600,6 +668,58 @@ export default function InvoicesPage({
     totalPaid: filteredInvoices.reduce((sum, inv) => sum + (inv.paidAmount || 0), 0),
     totalBalance: filteredInvoices.reduce((sum, inv) => sum + ((inv.total || 0) - (inv.paidAmount || 0)), 0),
   }), [filteredInvoices]);
+
+  // ── Summary strip ─────────────────────────────────────────────────────────
+  // Declared HERE, with the other hooks, and NOT beside the list markup it
+  // feeds. This component returns early for the create and detail views, so a
+  // hook placed after those returns runs on some renders and not others —
+  // React counts hooks per render and throws #300, "Rendered more hooks than
+  // during the previous render", the moment you switch view.
+  // Payment state and delivery state are independent: an invoice can be paid
+  // in full and still undelivered, which is why they are separate tiles.
+  const invoiceTiles = useMemo(() => {
+    const billed = invoices.reduce((s, i) => s + num(i.total), 0);
+    const unpaidList = invoices.filter((i) => num(i.total) - num(i.paidAmount) > 0.005);
+    const unpaid = unpaidList.reduce((s, i) => s + (num(i.total) - num(i.paidAmount)), 0);
+    const awaiting = invoices.filter(
+      (i) => Array.isArray(i.items) && i.items.some((l) => !l.delivered)
+    );
+    const awaitingCustomers = new Set(
+      awaiting.map((i) => String(i.customerId ?? i.customerName ?? i.id))
+    ).size;
+    const avg = invoices.length ? billed / invoices.length : 0;
+
+    const billedMom = monthOverMonth(invoices, (i) => i.date, (i) => num(i.total));
+    const countMom  = monthOverMonth(invoices, (i) => i.date);
+    const avgNow  = countMom.current  > 0 ? billedMom.current  / countMom.current  : 0;
+    const avgPrev = countMom.previous > 0 ? billedMom.previous / countMom.previous : 0;
+    const avgPct  = avgPrev > 0 ? ((avgNow - avgPrev) / avgPrev) * 100 : null;
+
+    // No month-over-month arrow on these: the headline is an ALL-TIME total
+    // and an all-time total cannot fall, so "▼ 24%" beside it describes
+    // something other than the number it sits under. The month's own figure
+    // goes in the subtitle instead, where it is unambiguous.
+    return [
+      { label: "Billed", value: billed, format: fmtCurrency,
+        sub: `${invoices.length} invoice${invoices.length === 1 ? "" : "s"} · ${fmtCurrency(billedMom.current)} this month` },
+      { label: "Unpaid", value: unpaid, format: fmtCurrency,
+        sub: `${unpaidList.length} invoice${unpaidList.length === 1 ? "" : "s"}`,
+        alert: unpaid > 0 },
+      { label: "Awaiting delivery", value: awaiting.length,
+        sub: awaiting.length
+          ? `invoice${awaiting.length === 1 ? "" : "s"}, ${awaitingCustomers} customer${awaitingCustomers === 1 ? "" : "s"}`
+          : "all delivered",
+        alert: awaiting.length > 0 },
+      // Same scope rule as "Billed" above. An average is not cumulative, but
+      // THIS one is the all-time average, so a month-against-month arrow is
+      // still measuring a different window from the number it sits under.
+      { label: "Avg invoice", value: avg, format: fmtCurrency,
+        sub: countMom.current > 0
+          ? `per sale · ${fmtCurrency(avgNow)} this month`
+          : "per sale · none this month" },
+    ];
+  }, [invoices]);
+
 
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const deleteInvoice = (inv) => {
@@ -707,7 +827,7 @@ export default function InvoicesPage({
 
   // ── Create Invoice View ──
   if (view === "create") {
-    return (
+    return withOverlay(
       <div className="space-y-5">
         <div className="flex items-center gap-3">
           <button onClick={() => setView("list")} className="text-emerald-500/50 hover:text-emerald-300 font-semibold text-sm px-3 py-1.5 rounded-lg hover:bg-emerald-900/40">← Back</button>
@@ -942,7 +1062,7 @@ export default function InvoicesPage({
     // was recorded.
     const docIsB2B = hasGstin(docGstin);
     
-    return (
+    return withOverlay(
       <div className="space-y-5">
         <div className="flex items-center justify-between no-print">
           <div className="flex items-center gap-3">
@@ -1157,6 +1277,13 @@ export default function InvoicesPage({
               </div>
             </div>
             
+            {/* Only when the balance is truly zero — a PAID mark on a bill
+                with money still owing is worse than no mark, because the
+                customer keeps the PDF. */}
+            <PaidStamp storeName={storeInfo.name} total={dTotal} paid={sel.paidAmount || 0} date={lastPaymentDate(sel)} />
+
+            <ThankYouNote storeName={storeInfo.name} />
+
             {/* Payment Status (no-print) */}
             <div className="mt-6 no-print p-4 rounded-xl border border-gray-300 bg-white shadow-sm">
               <div className="flex justify-between items-center">
@@ -1324,6 +1451,8 @@ export default function InvoicesPage({
               <div className="flex justify-between font-bold text-base border-t border-emerald-700/30 pt-2 page-title"><span>Total</span><span>{fmtCurrency(dTotal)}</span></div>
             </div>
           </div>
+          <PaidStamp storeName={storeInfo.name} total={dTotal} paid={sel.paidAmount || 0} date={lastPaymentDate(sel)} />
+          <ThankYouNote storeName={storeInfo.name} />
           {(sel.payments || []).length > 0 && (
             <div className="mt-6 no-print">
               <p className="text-xs font-bold text-emerald-500/50 uppercase tracking-wide mb-3">💳 Payment History</p>
@@ -1365,7 +1494,7 @@ export default function InvoicesPage({
                     <div className="flex items-center justify-between"><span className="text-sm text-emerald-400">Delivered</span><span className="font-bold text-emerald-400">{delivered}</span></div>
                     <div className="flex items-center justify-between"><span className="text-sm text-amber-400">Pending</span><span className="font-bold text-amber-400">{pending}</span></div>
                     <div className="w-full bg-emerald-900/30 rounded-full h-2 mt-2">
-                      <div className="h-2 rounded-full transition-all" style={{ width: `${total > 0 ? (delivered / total) * 100 : 0}%`, background: "linear-gradient(90deg,#059669,#10b981)" }} />
+                      <div className="h-2 rounded-full transition-all meter-fill" style={{ width: `${total > 0 ? (delivered / total) * 100 : 0}%`, background: "linear-gradient(90deg,#059669,#10b981)" }} />
                     </div>
                     <p className="text-xs text-center text-emerald-500/50 mt-1">
                       {delivered === total && total > 0 ? "All items delivered" : delivered === 0 ? "No items delivered yet" : `${delivered} of ${total} items delivered`}
@@ -1431,9 +1560,9 @@ export default function InvoicesPage({
   }
 
   // ── Invoice List View ──
-  return (
+  return withOverlay(
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-4 flex-wrap">
         <h1 className="text-2xl font-bold page-title flex items-center gap-2">
           <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-emerald-400">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -1451,7 +1580,17 @@ export default function InvoicesPage({
           <Btn size="sm" onClick={() => setInvoiceState({ view: "create", custId: "", invItems: [], selected: null, b2b: false })}>+ Create B2C Invoice</Btn>
         </div>
       </div>
-      
+
+      <PageStats tiles={invoiceTiles} label="Invoice summary" />
+
+      {/* Filters and search share one band. The three filter rows are short,
+          so stacking them left a wide empty gutter down the right of the page
+          and pushed the search — and with it the table — a whole row further
+          down. The search now fills that gutter on wide screens and drops
+          back under the filters on narrow ones. */}
+      <div className="flex flex-col lg:flex-row lg:items-start gap-3">
+        <div className="flex-1 min-w-0 space-y-2">
+
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-semibold text-emerald-500/60 uppercase">Filter:</span>
         {[
@@ -1534,7 +1673,53 @@ export default function InvoicesPage({
         })}
       </div>
       
-      <input className="w-full border border-emerald-700/30 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 bg-emerald-900/30 shadow-sm" placeholder="Search by invoice #, customer name or status…" value={invSearch} onChange={(e) => setInvSearch(e.target.value)} />
+        </div>
+
+        {/* Right-hand column: the search, plus the totals for whatever the
+            filters currently select — the question "and what does that add
+            up to?" is asked immediately after narrowing a list, and it was
+            previously only answerable by scrolling to the table header. */}
+        <div className="w-full lg:w-72 shrink-0 space-y-2">
+          <label className="sr-only" htmlFor="invoice-search">Search invoices</label>
+          <input
+            id="invoice-search"
+            className="w-full border border-emerald-700/30 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 bg-emerald-900/30 shadow-sm"
+            placeholder="Search invoice #, customer…"
+            value={invSearch}
+            onChange={(e) => setInvSearch(e.target.value)}
+          />
+          {/* Gated by the SAME permission as the totals this replaces. Money
+              is hidden from staff without view_financials, and a panel that
+              forgot the check would have put the day's takings in front of
+              every counter user. */}
+          <div className="rounded-xl border border-emerald-700/30 bg-emerald-900/20 px-3 py-2.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs t-muted">Showing</span>
+              <span className="text-xs font-bold t-primary tabular">
+                {filteredInvoices.length} of {invoices.length}
+              </span>
+            </div>
+            {showTotals && (
+              <>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs t-muted">Total</span>
+                  <span className="text-sm font-bold t-primary tabular">{fmtCurrency(invoiceTotals.totalAmount)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs t-muted">Paid</span>
+                  <span className="text-sm font-bold t-secondary tabular">{fmtCurrency(invoiceTotals.totalPaid)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs t-muted">Balance</span>
+                  <span className={`text-sm font-bold tabular ${invoiceTotals.totalBalance > 0.005 ? "text-red-400" : "t-muted"}`}>
+                    {fmtCurrency(invoiceTotals.totalBalance)}
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
       
       <div className="card overflow-hidden overflow-x-auto">
         <div className="section-header flex flex-wrap items-center justify-between gap-4">
@@ -1542,13 +1727,10 @@ export default function InvoicesPage({
             {filteredInvoices.length} invoice{filteredInvoices.length !== 1 ? "s" : ""}
             {(debouncedSearch || dateFilter !== "all") && ` (filtered from ${invoices.length})`}
           </h3>
-          {showTotals && (
-          <div className="flex items-center gap-4 text-xs">
-            <span className="text-emerald-500/60">Total: <strong className="text-emerald-300">{fmtCurrency(invoiceTotals.totalAmount)}</strong></span>
-            <span className="text-emerald-500/60">Paid: <strong className="text-emerald-400">{fmtCurrency(invoiceTotals.totalPaid)}</strong></span>
-            <span className="text-emerald-500/60">Balance: <strong className={invoiceTotals.totalBalance > 0 ? "text-red-400" : "text-emerald-400"}>{fmtCurrency(invoiceTotals.totalBalance)}</strong></span>
-          </div>
-          )}
+          {/* Totals used to be repeated here. They now live in the panel
+              beside the filters — next to the controls that change them, and
+              without the same three figures appearing twice a hundred pixels
+              apart. */}
         </div>
         
         {filteredInvoices.length > 10 && (

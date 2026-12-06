@@ -5,9 +5,113 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AgriStore — Inventory Management</title>
+    <!--
+      Pre-React boot splash.
+      ──────────────────────
+      Opening the app used to show a white rectangle until the bundle had
+      parsed and React had mounted — on a cold start, long enough to read as a
+      broken window rather than as a program starting. Nothing in the bundle
+      can fix that, because the fix has to be on screen BEFORE the bundle runs.
+
+      So this is plain markup in the document: it paints on the browser's first
+      frame, with no script, no font and no network request of its own. The mark
+      is inline SVG for the same reason — an <img> would be a second request and
+      could still be in flight when the first frame is drawn.
+
+      React then renders its own connecting screen into #root with the same
+      mark, the same ring and the same colours, and #boot fades out from
+      main.jsx. The handover is deliberately invisible: one continuous startup,
+      not two screens in a row.
+
+      The colours here are the default Forest Green theme, since no store
+      settings have been read yet. From the moment React mounts, the real theme
+      takes over.
+
+      The class names are all `boot-` prefixed on purpose. The spinner was
+      originally `class="ring"`, which collides with Tailwind's own `.ring`
+      utility in the bundled stylesheet — that sets `box-shadow: 0 0 0 3px
+      var(--tw-ring-color)`, defaulting to blue. The scoped `#boot .ring` rules
+      here never set box-shadow, so Tailwind's went unopposed and painted a
+      blue 3px square around the spinning SVG's bounding box: a rotating blue
+      square behind the logo on every cold start. Generic class names in a
+      document that also loads a utility framework are a trap; these are
+      namespaced so the framework cannot reach them.
+    -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #1a2e1a; }
+      /* The splash background is for the window, never for paper: Electron's
+         printToPDF renders this page with backgrounds on, and this rule was
+         printing a dark slab behind every exported invoice. */
+      @media print { html, body { background: #fff; } #boot { display: none; } }
+      #boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        background: #1a2e1a;
+        font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+        z-index: 2147483647;
+        transition: opacity .35s ease-out;
+      }
+      /* main.jsx adds this once React has painted; the element removes itself
+         on transitionend. */
+      #boot.boot-done { opacity: 0; pointer-events: none; }
+
+      #boot .boot-mark { position: relative; width: 112px; height: 112px; }
+      #boot .boot-ring { position: absolute; inset: 0; animation: boot-spin 1.6s linear infinite; }
+      #boot .boot-sheaf {
+        position: absolute;
+        inset: 22px;
+        color: #34d399;
+        animation: boot-in .5s cubic-bezier(.22,1.1,.36,1) both;
+      }
+      #boot .boot-name {
+        color: #d1fae5;
+        font-size: 19px;
+        font-weight: 700;
+        letter-spacing: .01em;
+        animation: boot-in .5s cubic-bezier(.22,.9,.3,1) .08s both;
+      }
+      #boot .boot-status {
+        color: #93c2a9;
+        font-size: 12.5px;
+        margin-top: -8px;
+        animation: boot-in .5s ease-out .16s both;
+      }
+
+      @keyframes boot-spin { to { transform: rotate(360deg); } }
+      @keyframes boot-in {
+        from { opacity: 0; transform: translateY(10px) scale(.92); }
+        to   { opacity: 1; transform: none; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot .boot-ring { animation: none; }
+        #boot .boot-sheaf, #boot .boot-name, #boot .boot-status { animation-duration: .01ms; }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+
+    <div id="boot" role="status" aria-label="Starting AgriStore">
+      <div class="boot-mark">
+        <svg class="boot-ring" viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(52,211,153,.18)" stroke-width="2" />
+          <circle cx="50" cy="50" r="46" fill="none" stroke="#34d399" stroke-width="3"
+                  stroke-linecap="round" stroke-dasharray="72 217" />
+        </svg>
+        <!-- A sheaf of wheat, matching the app icon. Drawn rather than loaded. -->
+        <svg class="boot-sheaf" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 2c1.2 1.6 1.2 3.4 0 5-1.2-1.6-1.2-3.4 0-5zm0 5.5c1.2 1.6 1.2 3.4 0 5-1.2-1.6-1.2-3.4 0-5zM7.2 4.6c1.8.7 2.8 2.2 2.9 4.1-1.8-.6-2.8-2.1-2.9-4.1zm9.6 0c-.1 2-1.1 3.5-2.9 4.1.1-1.9 1.1-3.4 2.9-4.1zM6.4 9.9c1.9.4 3.1 1.7 3.5 3.6-1.9-.3-3.1-1.6-3.5-3.6zm11.2 0c-.4 2-1.6 3.3-3.5 3.6.4-1.9 1.6-3.2 3.5-3.6zM12 13.2c.5 0 .9.4.9.9V21a.9.9 0 11-1.8 0v-6.9c0-.5.4-.9.9-.9zM5.6 20.3c2.2-2 4.3-2.9 6.4-2.9s4.2.9 6.4 2.9c-2.2.9-4.3 1.3-6.4 1.3s-4.2-.4-6.4-1.3z" />
+        </svg>
+      </div>
+      <div class="boot-name">AgriStore</div>
+      <div class="boot-status">Starting up…</div>
+    </div>
+
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

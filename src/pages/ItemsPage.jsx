@@ -10,6 +10,8 @@ import { ManageCategoriesModal, InclusivePriceField } from "../components/FormCo
 import { usePagination } from "../hooks";
 import { fmtCurrency, fmtDate, exportCSV, newId, expiryStatus, compressImage, num, round2, gstRate, exclusiveFromInclusive, inclusiveFromExclusive } from "../utils/helpers";
 import { can } from "../utils/permissions";
+import TransactionSuccess from "../components/TransactionSuccess";
+import PageStats from "../components/PageStats";
 
 
 // ── Blank Item Template ───────────────────────────────────────────────────────
@@ -28,6 +30,20 @@ export const BLANK_ITEM = () => ({
   unit: "Piece",    // Unit: Kg, Bag, Liter, Piece, etc.
   purchasePrice: "0", // Purchase price for profit calculation
 });
+
+// The five GST slabs in force in India. Offered as suggestions rather than as
+// the only choices — an exempt or a non-standard rate still has to be typable.
+export const GST_SLABS = [0, 5, 12, 18, 28];
+
+// Units, shared by the single-item form and the bulk grid so the two cannot
+// offer different lists for the same field.
+export const UNITS = ["Piece", "Kg", "Gram", "Liter", "ML", "Bag", "Bottle", "Packet", "Box", "Dozen"];
+
+// One field style for the bulk grid. The cells were each repeating the same
+// six utilities, so a change to one cell quietly left the others behind.
+const BULK_FIELD =
+  "border border-emerald-700/30 rounded-lg px-2 py-1.5 text-sm " +
+  "focus:outline-none focus:ring-1 focus:ring-emerald-500/30";
 
 // ── Category Field Component ──────────────────────────────────────────────────
 function CategoryField({ label, value, onChange, categories, onAddCategory, onRemoveCategory }) {
@@ -205,6 +221,41 @@ function RestockNotifyModal({ item, customers, storeInfo, onClose }) {
 }
 
 // ── Main Items Page Component ─────────────────────────────────────────────────
+/**
+ * Does this item pass the list's current filters?
+ *
+ * Extracted so the SAVE path can ask the same question the list asks. Adding
+ * an item while a filter is on saved it, said "added successfully", and then
+ * showed nothing — the row was real but filtered out, which reads exactly
+ * like a failed save.
+ */
+export function matchesItemFilters(i, { search = "", filterCat = "all", stockFilter = "all", expiryFilter = "all" } = {}) {
+  const q = String(search).trim().toLowerCase();
+  const cat = (i.category || "").toLowerCase();
+  const name = (i.name || "").toLowerCase();
+
+  const catMatch = filterCat === "all" || cat === String(filterCat).toLowerCase();
+  const searchMatch = !q || name.includes(q) || cat.includes(q);
+
+  let stockMatch = true;
+  if (stockFilter === "lowStock") stockMatch = (i.minStock || 0) > 0 && i.stock <= (i.minStock || 0);
+  else if (stockFilter === "outOfStock") stockMatch = i.stock === 0;
+
+  let expiryMatch = true;
+  if (expiryFilter === "expired") {
+    const es = expiryStatus(i.expiryDate);
+    expiryMatch = !!es && es.days < 0;
+  } else if (expiryFilter === "expiringWeek") {
+    const es = expiryStatus(i.expiryDate);
+    expiryMatch = !!es && es.days >= 0 && es.days <= 7;
+  } else if (expiryFilter === "expiringSoon") {
+    const es = expiryStatus(i.expiryDate);
+    expiryMatch = !!es && es.days >= 0 && es.days <= 60;
+  }
+
+  return catMatch && searchMatch && stockMatch && expiryMatch;
+}
+
 export function ItemsPage({
   items,
   setItems,
@@ -234,6 +285,17 @@ export function ItemsPage({
   const [filterCat, setFilterCat] = useState("all");
   const [stockFilter, setStockFilter] = useState(itemsStockFilter || "all");
   const [expiryFilter, setExpiryFilter] = useState("all");
+  // Same wrapper contract as the invoices and purchases pages: every view
+  // branch returns through it, so the confirmation cannot end up mounted in
+  // only one of them and play a view too late.
+  const [justCreated, setJustCreated] = useState(null);
+  const withOverlay = (content) => (
+    <>
+      {justCreated && <TransactionSuccess {...justCreated} onDone={() => setJustCreated(null)} />}
+      {content}
+    </>
+  );
+
   const [modal, setModal] = useState(null);
   const [selected, setSelected] = useState(null);
   const [form, setForm] = useState(BLANK_ITEM());
@@ -255,6 +317,8 @@ export function ItemsPage({
   const [restockNotify, setRestockNotify] = useState(null);
   const [formError, setFormError] = useState("");
   const [bulkError, setBulkError] = useState("");
+  // Set by addBulkRow, consumed by the effect below once the row exists.
+  const [focusLastBulkRow, setFocusLastBulkRow] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [imgError, setImgError] = useState("");
   const [imgUploading, setImgUploading] = useState(false);
@@ -294,33 +358,55 @@ export function ItemsPage({
   }, [categories, items]);
 
   // Filtered items
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return items.filter((i) => {
-      const cat = (i.category || "").toLowerCase();
-      const name = (i.name || "").toLowerCase();
-      const catMatch = filterCat === "all" || cat === filterCat.toLowerCase();
-      const searchMatch = !q || name.includes(q) || cat.includes(q);
+  // ── Summary strip ─────────────────────────────────────────────────────────
+  // No deltas here on purpose. The app stores the CURRENT stock level and
+  // nothing historical, so "stock value down 4.3%" is unknowable — a figure
+  // like that beside real money would be invented. Each tile instead names
+  // the thing to act on.
+  const itemTiles = useMemo(() => {
+    const stockValue = items.reduce(
+      (sum, i) => sum + (num(i.purchasePrice) || num(i.price)) * num(i.stock), 0);
 
-      let stockMatch = true;
-      if (stockFilter === "lowStock") stockMatch = (i.minStock || 0) > 0 && i.stock <= (i.minStock || 0);
-      else if (stockFilter === "outOfStock") stockMatch = i.stock === 0;
+    const low = items.filter((i) => num(i.minStock) > 0 && num(i.stock) <= num(i.minStock));
+    const lowNames = low.slice(0, 2).map((i) => i.name).join(", ")
+      + (low.length > 2 ? ` +${low.length - 2}` : "");
 
-      let expiryMatch = true;
-      if (expiryFilter === "expired") {
-        const es = expiryStatus(i.expiryDate);
-        expiryMatch = es && es.days < 0;
-      } else if (expiryFilter === "expiringWeek") {
-        const es = expiryStatus(i.expiryDate);
-        expiryMatch = es && es.days >= 0 && es.days <= 7;
-      } else if (expiryFilter === "expiringSoon") {
-        const es = expiryStatus(i.expiryDate);
-        expiryMatch = es && es.days >= 0 && es.days <= 60;
-      }
-
-      return catMatch && searchMatch && stockMatch && expiryMatch;
+    const expiring = items.filter((i) => {
+      const st = expiryStatus(i.expiryDate);
+      return st && st.days >= 0 && st.days <= 30;
     });
-  }, [items, search, filterCat, stockFilter, expiryFilter]);
+    const expiringValue = expiring.reduce(
+      (sum, i) => sum + (num(i.purchasePrice) || num(i.price)) * num(i.stock), 0);
+    const soonest = [...expiring].sort(
+      (a, b) => expiryStatus(a.expiryDate).days - expiryStatus(b.expiryDate).days)[0];
+
+    const catCounts = {};
+    for (const i of items) {
+      const c = (i.category || "").trim();
+      if (c) catCounts[c] = (catCounts[c] || 0) + 1;
+    }
+    const catNames = Object.keys(catCounts);
+    const topCat = Object.entries(catCounts).sort((a, b) => b[1] - a[1])[0];
+
+    return [
+      { label: "Stock value", value: stockValue, format: fmtCurrency, sub: "at cost" },
+      { label: "Needs reorder", value: low.length,
+        sub: low.length ? lowNames : "all above level",
+        alert: low.length > 0 },
+      { label: "Expiring <30d", value: expiring.length,
+        sub: expiring.length
+          ? `${soonest ? soonest.name + " · " : ""}${fmtCurrency(expiringValue)}`
+          : "nothing near expiry",
+        alert: expiring.length > 0 },
+      { label: "Categories", value: catNames.length,
+        sub: topCat ? `${topCat[0]} leads` : "none set" },
+    ];
+  }, [items]);
+
+  const filtered = useMemo(
+    () => items.filter((i) => matchesItemFilters(i, { search, filterCat, stockFilter, expiryFilter })),
+    [items, search, filterCat, stockFilter, expiryFilter]
+  );
 
   // Weighted-average purchase cost per item, computed from purchase history.
   // Keyed primarily by itemId (robust to renames / duplicate names) with a
@@ -409,8 +495,20 @@ export function ItemsPage({
     }
   };
 
+  useEffect(() => {
+    if (!focusLastBulkRow) return;
+    setFocusLastBulkRow(false);
+    const names = document.querySelectorAll('input[placeholder="Item name"]');
+    const last = names[names.length - 1];
+    // `block: "center"` rather than the default: landing the new row in the
+    // middle of the scroller keeps the rows above it visible, so you can see
+    // what you just copied the pattern from.
+    last?.scrollIntoView({ block: "center", behavior: "smooth" });
+    last?.focus({ preventScroll: true });
+  }, [focusLastBulkRow, bulkRows.length]);
+
   const openAdd = () => { setForm(BLANK_ITEM()); setFormError(""); setModal("add"); };
-  const openBulk = () => { setBulkRows([BLANK_ITEM(), BLANK_ITEM(), BLANK_ITEM()]); setBulkNewCat(null); setBulkNewCatRow(null); setBulkPriceIncl(false); setModal("bulk"); };
+  const openBulk = () => { setBulkRows([BLANK_ITEM(), BLANK_ITEM(), BLANK_ITEM()]); setBulkNewCat(null); setBulkNewCatRow(null); setBulkPriceIncl(false); setBulkError(""); setModal("bulk"); };
   const openEdit = (item) => {
     setSelected(item);
     setForm({
@@ -473,7 +571,27 @@ export function ItemsPage({
         return [...p, item];
       });
       addActivity(`New item added: ${form.name}`, "stock");
-      showToast(`Item "${form.name}" added successfully`, "success");
+
+      // If the row the user just created would not survive the filters that
+      // are on, clear them. "Added successfully" followed by an unchanged
+      // list is indistinguishable from a save that failed, and the item they
+      // were looking for is the one thing they definitely want to see.
+      const hidden = !matchesItemFilters(item, { search, filterCat, stockFilter, expiryFilter });
+      if (hidden) {
+        setSearch("");
+        setFilterCat("all");
+        setStockFilter("all");
+        setExpiryFilter("all");
+        showToast(`Item "${form.name}" added — filters cleared so you can see it`, "success");
+      } else {
+        showToast(`Item "${form.name}" added successfully`, "success");
+      }
+      setJustCreated({
+        title: "Item added",
+        headline: form.name,
+        sub: `${form.category || "Uncategorised"} · ${num(form.stock)} in stock`,
+        amount: fmtCurrency(num(form.price)),
+      });
     } else {
       setItems((p) => p.map((i) => (i.id === selected.id ? item : i)));
       addActivity(`Item updated: ${form.name}`, "stock");
@@ -509,14 +627,39 @@ export function ItemsPage({
       : { ...row, priceDraft: typed, price: String(typed) };
   };
 
+  // The same thing for the cost price, which is also stored net of GST because
+  // profit is computed from it. Kept as its own draft so typing in one column
+  // never moves the figure in the other.
+  const bulkRowCosted = (row, draft) => {
+    const typed = draft ?? row.purchaseDraft ?? row.purchasePrice;
+    return bulkPriceIncl
+      ? { ...row, purchaseDraft: typed, purchasePrice: String(round2(exclusiveFromInclusive(typed, row.cgst, row.sgst))) }
+      : { ...row, purchaseDraft: typed, purchasePrice: String(typed) };
+  };
+
   // Flip the whole Price column. Each row's figure is carried across rather
   // than cleared, so ₹100 base reads as ₹118 inclusive and nothing is lost.
   const toggleBulkIncl = (on) => {
     setBulkRows((p) => p.map((r) => ({
       ...r,
       priceDraft: String(on ? round2(inclusiveFromExclusive(r.price, r.cgst, r.sgst)) : round2(num(r.price))),
+      purchaseDraft: String(on ? round2(inclusiveFromExclusive(r.purchasePrice, r.cgst, r.sgst)) : round2(num(r.purchasePrice))),
     })));
     setBulkPriceIncl(on);
+  };
+
+  /**
+   * Add a row and put the cursor in it.
+   *
+   * Appending alone left the new row below the fold: the grid is inside the
+   * dialog's own scroller, so after a dozen rows the thing you just created
+   * was off-screen and nothing moved to show it. Focusing the new name field
+   * scrolls it into view as a side effect of focusing — which is also where
+   * you were about to type anyway.
+   */
+  const addBulkRow = () => {
+    setBulkRows((p) => [...p, BLANK_ITEM()]);
+    setFocusLastBulkRow(true);
   };
 
   const saveBulk = () => {
@@ -541,6 +684,12 @@ export function ItemsPage({
     const base = newId(items);
     setItems((p) => [
       ...p,
+      // hsnCode, unit, purchasePrice and expiryDate were silently dropped
+      // here even once the grid collected them, so every item added in bulk
+      // reached the ledger with no HSN code — which is a required column on a
+      // GST tax invoice — no unit, and no cost price, so it never appeared in
+      // a profit figure. The grid and this list now carry the same fields the
+      // single-item form does, image aside.
       ...valid.map((r, i) => ({
         id: base + i,
         name: r.name.trim(),
@@ -551,11 +700,20 @@ export function ItemsPage({
         minStock: Number(r.minStock) || 0,
         cgst: Number(r.cgst) || 0,
         sgst: Number(r.sgst) || 0,
+        hsnCode: (r.hsnCode || "").trim(),
+        unit: r.unit || "Piece",
+        purchasePrice: Number(r.purchasePrice) || 0,
+        expiryDate: r.expiryDate || "",
         image: "",
       })),
     ]);
     addActivity(`${valid.length} items added in bulk`, "stock");
     showToast(`${valid.length} items added in bulk`, "success");
+    setJustCreated({
+      title: "Items added",
+      headline: `${valid.length} item${valid.length > 1 ? "s" : ""}`,
+      sub: valid.slice(0, 3).map((r) => r.name.trim()).join(", ") + (valid.length > 3 ? `, +${valid.length - 3} more` : ""),
+    });
     setModal(null);
   };
 
@@ -619,9 +777,9 @@ export function ItemsPage({
     e.target.value = "";
   };
 
-  return (
+  return withOverlay(
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-4 flex-wrap">
         <h1 className="text-2xl font-bold page-title flex items-center gap-2">
           <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-emerald-400">
             <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
@@ -660,7 +818,9 @@ export function ItemsPage({
         </div>
       </div>
 
-      <div className="flex gap-3 mt-1 mb-3">
+      <PageStats tiles={itemTiles} label="Stock summary" />
+
+      <div className="flex gap-3 mt-4 mb-3">
         <input
           className="flex-1 border border-emerald-700/30 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/30 shadow-sm"
           placeholder="Search items…"
@@ -875,8 +1035,13 @@ export function ItemsPage({
                 return next;
               });
             }} categories={categories} onAddCategory={onAddCategory} onRemoveCategory={onRemoveCategory} />
+            {/* The two prices sit side by side, directly under Category:
+                they are the pair being compared, they share one GST rate, and
+                each carries its own "includes GST" toggle. Discount moves
+                down to the row with the other classification fields — it is
+                not a price, it is a rule applied to one. */}
             <div className="grid grid-cols-2 gap-3 items-start">
-              {/* Stores the tax-exclusive base price either way — ticking
+              {/* Both store the tax-exclusive base price either way — ticking
                   "includes GST" only changes how the figure is typed in. */}
               <InclusivePriceField
                 disabled={!canEditPrice}
@@ -886,17 +1051,40 @@ export function ItemsPage({
                 cgst={form.cgst}
                 sgst={form.sgst}
               />
-              <Input label="Discount (%)" type="number" value={form.discount} onChange={ff("discount")} placeholder="0" />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Input label="Current Stock" type="number" value={form.stock} onChange={ff("stock")} placeholder="0" />
-              <Input label="Min Stock Limit" type="number" value={form.minStock} onChange={ff("minStock")} placeholder="0" />
+              {/* COGS is computed from this figure, so it is stored net of GST
+                  like every other price. */}
+              <InclusivePriceField
+                disabled={!canEditPrice}
+                label="Purchase Price (₹)"
+                value={form.purchasePrice || ""}
+                onChange={(v) => setForm((p) => ({ ...p, purchasePrice: v }))}
+                cgst={form.cgst}
+                sgst={form.sgst}
+                hint="Cost price for profit calculation"
+                toggleLabel="This cost includes GST"
+                rememberKey="cost"
+              />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <Input label="CGST (%)" type="number" value={form.cgst} onChange={ff("cgst")} placeholder="0" hint="e.g. 9 for 9%" />
               <Input label="SGST (%)" type="number" value={form.sgst} onChange={ff("sgst")} placeholder="0" hint="e.g. 9 for 9%" />
             </div>
-            {/* HSN Code and Unit for GST */}
+            <div className="grid grid-cols-2 gap-3">
+              <Input label="Discount (%)" type="number" value={form.discount} onChange={ff("discount")} placeholder="0" hint="Applied to the sales price" />
+              <div>
+                <label className="block text-xs font-semibold text-emerald-400/70 uppercase tracking-wide mb-1">Unit</label>
+                <select
+                  value={form.unit || "Piece"}
+                  onChange={(e) => setForm((p) => ({ ...p, unit: e.target.value }))}
+                  className="w-full border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/30"
+                >
+                  {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                </select>
+              </div>
+            </div>
+
+            {/* HSN pairs with the stock row below rather than keeping a
+                column to itself. */}
             <div className="grid grid-cols-2 gap-3">
               <Input 
                 label="HSN Code" 
@@ -905,39 +1093,14 @@ export function ItemsPage({
                 placeholder="e.g. 3102" 
                 hint="GST HSN code"
               />
-              <div>
-                <label className="block text-xs font-semibold text-emerald-400/70 uppercase tracking-wide mb-1">Unit</label>
-                <select
-                  value={form.unit || "Piece"}
-                  onChange={(e) => setForm((p) => ({ ...p, unit: e.target.value }))}
-                  className="w-full border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/30"
-                >
-                  <option value="Piece">Piece</option>
-                  <option value="Kg">Kg</option>
-                  <option value="Gram">Gram</option>
-                  <option value="Liter">Liter</option>
-                  <option value="ML">ML</option>
-                  <option value="Bag">Bag</option>
-                  <option value="Bottle">Bottle</option>
-                  <option value="Packet">Packet</option>
-                  <option value="Box">Box</option>
-                  <option value="Dozen">Dozen</option>
-                </select>
-              </div>
             </div>
-            {/* Purchase Price for profit tracking */}
-            {/* COGS is computed from this figure, so it is stored net of GST
-                like every other price — the toggle only changes how it's typed. */}
-            <InclusivePriceField
-              disabled={!canEditPrice}
-              label="Purchase Price"
-              value={form.purchasePrice || ""}
-              onChange={(v) => setForm((p) => ({ ...p, purchasePrice: v }))}
-              cgst={form.cgst}
-              sgst={form.sgst}
-              hint="Cost price for profit calculation"
-              toggleLabel="This cost includes GST"
-            />
+            {/* Stock levels sit after the pricing block: they are a different
+                kind of fact about the item, and they used to separate the GST
+                toggle from the CGST/SGST inputs it depends on. */}
+            <div className="grid grid-cols-2 gap-3">
+              <Input label="Current Stock" type="number" value={form.stock} onChange={ff("stock")} placeholder="0" />
+              <Input label="Min Stock Limit" type="number" value={form.minStock} onChange={ff("minStock")} placeholder="0" />
+            </div>
             {/* Expiry Date */}
             <div>
               <label className="block text-xs font-semibold text-emerald-400/70 uppercase tracking-wide mb-1">
@@ -965,7 +1128,7 @@ export function ItemsPage({
                 <p className="text-sm text-red-400 font-semibold">⚠️ {formError}</p>
               </div>
             )}
-            <div className="flex gap-2 pt-2">
+            <div className="modal-footer flex gap-2">
               <Btn onClick={save} disabled={isSaving}>{isSaving ? "Saving..." : "Save"}</Btn>
               <Btn variant="secondary" onClick={() => setModal(null)}>Cancel</Btn>
             </div>
@@ -977,7 +1140,7 @@ export function ItemsPage({
       {modal === "bulk" && (
         <Modal title="Add Multiple Items" onClose={() => setModal(null)} extraWide>
           <div className="space-y-4">
-            <p className="text-sm text-emerald-500/50">Fill rows below. Empty rows skipped.</p>
+            <p className="text-sm t-muted">Fill rows below. Empty rows skipped. Scroll sideways for the GST and stock columns.</p>
             {bulkNewCat !== null && (
               <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-900/30 border border-emerald-500/30">
                 <span className="text-xs font-semibold text-emerald-400">New Category:</span>
@@ -1010,27 +1173,35 @@ export function ItemsPage({
                 Prices below include GST — the base price is worked out per row
               </span>
             </label>
+            {/* The GST slabs, offered as a datalist rather than a fixed select:
+                the five standard rates are one click away, and a rate that is
+                not one of them can still simply be typed. */}
+            <datalist id="bulk-gst-slabs">
+              {GST_SLABS.map((r) => <option key={r} value={r} />)}
+            </datalist>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="thead-sticky">
                   <tr>
-                    {["Name *", "Category", bulkPriceIncl ? "Price (incl. GST)" : "Price", "Disc%", "Stock", "Min", "CGST%", "SGST%", ""].map((h) => (
-                      <th key={h} className="text-left px-2 py-2 text-xs font-bold text-emerald-500/50">{h}</th>
+                    {["Name *", "Category", "GST %", "HSN", "Unit",
+                      bulkPriceIncl ? "Price (incl. GST)" : "Price",
+                      "Disc%", "Stock", "Min", "Purchase ₹", "Expiry", ""].map((h) => (
+                      <th key={h} className="text-left px-2 py-2 text-xs font-bold t-muted whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {bulkRows.map((row, idx) => (
                     <tr key={idx}>
-                      <td className="px-1 py-1.5">
+                      <td className="px-1 py-1.5 align-top">
                         <input
                           value={row.name}
                           onChange={(e) => setBulkRows((p) => p.map((r, i) => i === idx ? { ...r, name: e.target.value } : r))}
-                          className="w-36 border border-emerald-700/30 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500/30"
+                          className={`w-36 ${BULK_FIELD}`}
                           placeholder="Item name"
                         />
                       </td>
-                      <td className="px-1 py-1.5">
+                      <td className="px-1 py-1.5 align-top">
                         <select
                           value={row.category}
                           onChange={(e) => {
@@ -1048,12 +1219,17 @@ export function ItemsPage({
                                   category: v,
                                   ...(half !== null ? { cgst: String(half), sgst: String(half) } : {}),
                                 };
-                                // New rates → the all-in figure splits differently.
-                                return half !== null ? bulkRowPriced(next) : next;
+                                // New rates → both all-in figures split
+                                // differently, cost included.
+                                return half !== null ? bulkRowCosted(bulkRowPriced(next)) : next;
                               }));
                             }
                           }}
-                          className="w-28 border border-emerald-700/30 rounded-lg px-2 py-1.5 text-sm bg-emerald-900/30 focus:outline-none"
+                          className={`w-28 ${BULK_FIELD} bg-emerald-900/30`}
+                          // Every other cell in the row names itself; this one
+                          // did not, so a screen reader announced only "Seeds"
+                          // with no indication of which column or row it was.
+                          aria-label={`Category for row ${idx + 1}`}
                         >
                           {/* Same trap as the single-item form: a <select>
                               already sitting on "+ Add new category…" fires no
@@ -1066,9 +1242,71 @@ export function ItemsPage({
                           <option value="__add__">+ Add new category...</option>
                         </select>
                       </td>
-                      {["price", "discount", "stock", "minStock", "cgst", "sgst"].map((k) => {
-                        const w = k === "price" ? "w-20" : (k === "cgst" || k === "sgst") ? "w-14" : "w-16";
-                        const isRate = k === "cgst" || k === "sgst";
+                      {/* GST. The bulk grid had no GST column at all beyond raw
+                          CGST/SGST boxes, so a sheet of items entered here
+                          arrived with no HSN code and — if you did not know to
+                          fill both halves — no tax either, and every GST
+                          invoice raised against them was wrong. One TOTAL rate
+                          is what is printed on a supplier's price list, so that
+                          is what is typed; the halves are derived. */}
+                      <td className="px-1 py-1.5 align-top">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          list="bulk-gst-slabs"
+                          // The TOTAL PERCENT, not gstRate() — that returns
+                          // (cgst + sgst) / 100, a fraction, so typing 7 read
+                          // back as 0.07. Worse than a cosmetic slip: the next
+                          // edit halved the shrunken value, so the rate
+                          // collapsed 7 -> 0.07 -> 0.035 with every touch and
+                          // the saved rate went with it.
+                          value={num(row.cgst) + num(row.sgst) || ""}
+                          onChange={(e) => {
+                            const half = (Number(e.target.value) || 0) / 2;
+                            setBulkRows((p) => p.map((r, i) => {
+                              if (i !== idx) return r;
+                              // A rate edit changes the divisor, so an all-in
+                              // figure has to be re-split off the SAME typed
+                              // number — for the COST as well as the price.
+                              // Re-splitting only the price left a cost typed
+                              // before the rate was chosen stored gross, which
+                              // understates profit on every later sale.
+                              const rated = { ...r, cgst: String(half), sgst: String(half) };
+                              return bulkRowCosted(bulkRowPriced(rated));
+                            }));
+                          }}
+                          className={`w-20 ${BULK_FIELD}`}
+                          placeholder="0"
+                          aria-label={`Total GST % for row ${idx + 1}`}
+                        />
+                        {gstRate(row.cgst, row.sgst) > 0 && (
+                          <div className="text-[10px] t-muted mt-0.5 whitespace-nowrap">
+                            CGST {row.cgst} + SGST {row.sgst}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-1 py-1.5 align-top">
+                        <input
+                          value={row.hsnCode || ""}
+                          onChange={(e) => setBulkRows((p) => p.map((r, i) => i === idx ? { ...r, hsnCode: e.target.value } : r))}
+                          className={`w-20 ${BULK_FIELD}`}
+                          placeholder="3102"
+                          aria-label={`HSN code for row ${idx + 1}`}
+                        />
+                      </td>
+                      <td className="px-1 py-1.5 align-top">
+                        <select
+                          value={row.unit || "Piece"}
+                          onChange={(e) => setBulkRows((p) => p.map((r, i) => i === idx ? { ...r, unit: e.target.value } : r))}
+                          className={`w-24 ${BULK_FIELD} bg-emerald-900/30`}
+                          aria-label={`Unit for row ${idx + 1}`}
+                        >
+                          {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                        </select>
+                      </td>
+                      {["price", "discount", "stock", "minStock"].map((k) => {
+                        const w = k === "price" ? "w-24" : "w-16";
                         return (
                           <td key={k} className="px-1 py-1.5 align-top">
                             <input
@@ -1080,26 +1318,60 @@ export function ItemsPage({
                                 setBulkRows((p) => p.map((r, i) => {
                                   if (i !== idx) return r;
                                   if (k === "price") return bulkRowPriced(r, v);
-                                  // A rate edit changes the divisor, so the base
-                                  // has to be recomputed off the SAME typed figure.
-                                  const next = { ...r, [k]: v };
-                                  return isRate ? bulkRowPriced(next) : next;
+                                  return { ...r, [k]: v };
                                 }));
                               }}
-                              className={`${w} border border-emerald-700/30 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500/30`}
+                              className={`${w} ${BULK_FIELD}`}
                               placeholder="0"
+                              aria-label={`${k} for row ${idx + 1}`}
                             />
                             {k === "price" && bulkPriceIncl && gstRate(row.cgst, row.sgst) > 0 && (
-                              <div className="text-[10px] text-emerald-500/60 mt-0.5 whitespace-nowrap">
+                              <div className="text-[10px] t-muted mt-0.5 whitespace-nowrap">
                                 base {fmtCurrency(row.price)}
                               </div>
                             )}
                           </td>
                         );
                       })}
-                      <td className="px-1 py-1.5 text-center">
+                      {/* Cost price. Stored net of GST like every other price,
+                          because profit is computed from it — the row's own
+                          rate does the converting when the "includes GST"
+                          switch is on, exactly as the sales price does. */}
+                      <td className="px-1 py-1.5 align-top">
+                        <input
+                          type="number"
+                          disabled={!canEditPrice}
+                          value={bulkPriceIncl ? (row.purchaseDraft ?? row.purchasePrice) : row.purchasePrice}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setBulkRows((p) => p.map((r, i) => i === idx ? bulkRowCosted(r, v) : r));
+                          }}
+                          className={`w-24 ${BULK_FIELD}`}
+                          placeholder="0"
+                          aria-label={`Purchase price for row ${idx + 1}`}
+                        />
+                        {bulkPriceIncl && gstRate(row.cgst, row.sgst) > 0 && num(row.purchasePrice) > 0 && (
+                          <div className="text-[10px] t-muted mt-0.5 whitespace-nowrap">
+                            base {fmtCurrency(row.purchasePrice)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-1 py-1.5 align-top">
+                        <input
+                          type="date"
+                          value={row.expiryDate || ""}
+                          onChange={(e) => setBulkRows((p) => p.map((r, i) => i === idx ? { ...r, expiryDate: e.target.value } : r))}
+                          className={`w-36 ${BULK_FIELD}`}
+                          aria-label={`Expiry date for row ${idx + 1}`}
+                        />
+                      </td>
+                      <td className="px-1 py-1.5 text-center align-top">
                         {bulkRows.length > 1 && (
-                          <button onClick={() => setBulkRows((p) => p.filter((_, i) => i !== idx))} className="text-red-400 hover:text-red-400">✕</button>
+                          <button
+                            onClick={() => setBulkRows((p) => p.filter((_, i) => i !== idx))}
+                            className="text-red-400 hover:opacity-80 px-2 py-1.5"
+                            aria-label={`Remove row ${idx + 1}`}
+                          >✕</button>
                         )}
                       </td>
                     </tr>
@@ -1107,13 +1379,13 @@ export function ItemsPage({
                 </tbody>
               </table>
             </div>
-            <button onClick={() => setBulkRows((p) => [...p, BLANK_ITEM()])} className="text-sm text-emerald-600 font-semibold">+ Add row</button>
+            <button onClick={addBulkRow} className="text-sm text-emerald-600 font-semibold">+ Add row</button>
             {bulkError && (
               <div className="p-3 rounded-xl bg-red-900/20 border border-red-700/30">
                 <p className="text-sm text-red-400 font-semibold">⚠️ {bulkError}</p>
               </div>
             )}
-            <div className="flex gap-2 border-t pt-3">
+            <div className="modal-footer flex gap-2">
               <Btn onClick={saveBulk} disabled={!bulkRows.some((r) => r.name.trim())}>
                 Save {bulkRows.filter((r) => r.name.trim()).length} Items
               </Btn>
@@ -1122,7 +1394,6 @@ export function ItemsPage({
           </div>
         </Modal>
       )}
-
       {/* Stock Update Modal */}
       {stockModal && (
         <Modal title={`Update Stock — ${stockModal.name}`} onClose={() => setStockModal(null)}>

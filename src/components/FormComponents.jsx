@@ -1,5 +1,5 @@
 // ── Form Components with Validation ──────────────────────────────────────────
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useId, useRef } from 'react';
 import { Input } from './UIComponents';
 import {
   num, round2, fmtCurrency, gstRate,
@@ -356,6 +356,9 @@ export function useForm(initialValues, validationSchema) {
 
 // ── Category Field Component ──────────────────────────────────────────────────
 export function CategoryField({ value, onChange, categories, onAddCategory, onRemoveCategory, label, categoryGst, setCategoryGst }) {
+  // The visible label was not tied to the control, so a screen reader read
+  // the select out with no name at all.
+  const selectId = useId();
   const [adding, setAdding] = useState(false);
   const [newCat, setNewCat] = useState("");
   const [newCatGst, setNewCatGst] = useState("0");
@@ -374,7 +377,7 @@ export function CategoryField({ value, onChange, categories, onAddCategory, onRe
   };
   if (adding) return (
     <div>
-      {label && <label className="block text-xs font-semibold text-emerald-400/70 uppercase tracking-wide mb-1">{label}</label>}
+      {label && <label htmlFor={selectId} className="block text-xs font-semibold text-emerald-400/70 uppercase tracking-wide mb-1">{label}</label>}
       <div className="p-3 rounded-xl bg-emerald-900/20 border border-emerald-700/30 space-y-2">
         <div className="grid grid-cols-[1fr_90px_auto_auto] gap-2">
           <input
@@ -409,7 +412,7 @@ export function CategoryField({ value, onChange, categories, onAddCategory, onRe
       {safeCats.length === 0 ? (
         <button onClick={() => setAdding(true)} className="w-full text-left border border-dashed border-emerald-700/40 rounded-xl px-3 py-2.5 text-sm text-emerald-400/70 hover:bg-emerald-900/20 transition-colors">＋ Add new category…</button>
       ) : (
-        <select value={safeCats.includes(value) ? value : safeCats[0]} onChange={handleChange} className="w-full border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/30">
+        <select id={selectId} aria-label={label || "Category"} value={safeCats.includes(value) ? value : safeCats[0]} onChange={handleChange} className="w-full border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/30">
           {safeCats.map((c) => <option key={c} value={c}>{c}</option>)}
           <option value="__add__">＋ Add new category…</option>
         </select>
@@ -539,6 +542,23 @@ export default FormInput;
 // Input changes nothing downstream. Tick the box and the number in the field
 // becomes the all-in figure off a price tag or supplier bill; the component
 // back-solves the base and feeds that out through onChange.
+/**
+ * Reads a remembered toggle state. Returns false for anything unreadable —
+ * a private window, cleared site data, a browser that throws on access — so
+ * the field falls back to the plain exclusive behaviour rather than breaking.
+ */
+function readRemembered(key) {
+  if (!key || typeof window === "undefined") return false;
+  try { return window.localStorage.getItem(`agristore:inclGst:${key}`) === "1"; }
+  catch { return false; }
+}
+
+function writeRemembered(key, on) {
+  if (!key || typeof window === "undefined") return;
+  try { window.localStorage.setItem(`agristore:inclGst:${key}`, on ? "1" : "0"); }
+  catch { /* storage unavailable — the toggle still works for this session */ }
+}
+
 export function InclusivePriceField({
   label = "Price (₹)",
   value,
@@ -549,19 +569,45 @@ export function InclusivePriceField({
   hint,
   toggleLabel = "This price includes GST",
   disabled = false,
+  /**
+   * Opt in to remembering the toggle on this device. Fields sharing a key
+   * share one memory — the cost fields on Items and Purchases are the same
+   * question ("are my supplier bills quoted all-in?") asked twice.
+   *
+   * Per-device rather than per-store: it describes how THIS person enters
+   * data, and it keeps a data-entry convenience out of the settings record
+   * that invoices are printed from.
+   */
+  rememberKey,
 }) {
-  const [inclusive, setInclusive] = useState(false);
+  const [inclusive, setInclusive] = useState(() => readRemembered(rememberKey));
+
   // What the user literally typed while in inclusive mode. Kept separate from
   // `value` because the derived base is rounded to paise — echoing it back
   // through the input would make the digits jump while typing.
-  const [draft, setDraft] = useState("");
+  //
+  // Seeded from `value` when the field mounts already inclusive. Starting it
+  // empty would make the effect below derive a base from nothing on the first
+  // render and overwrite a real stored price with 0 — which is what the Edit
+  // Item dialog would have done to every cost the moment this was remembered.
+  const [draft, setDraft] = useState(() =>
+    readRemembered(rememberKey) && num(value) > 0
+      ? String(round2(inclusiveFromExclusive(value, cgst, sgst)))
+      : ""
+  );
 
   // In inclusive mode the typed all-in figure is the source of truth, so the
   // base has to be re-derived whenever the GST rate moves under it — picking a
   // category rewrites cgst/sgst, and without this the stored base would keep
   // the old rate's arithmetic and be silently wrong.
+  const settled = useRef(false);
   useEffect(() => {
     if (!inclusive) return;
+    // Nothing to recompute on the very first render: `draft` was seeded FROM
+    // `value`, so the base it implies is the value already held. Writing it
+    // back would fire onChange during mount — marking a pristine form dirty,
+    // and rewriting the parent's state before the user has touched anything.
+    if (!settled.current) { settled.current = true; return; }
     onChange(String(round2(exclusiveFromInclusive(draft, cgst, sgst))));
     // onChange is an inline arrow at every call site; depending on it would
     // re-run this on each render.
@@ -572,7 +618,10 @@ export function InclusivePriceField({
     // Carry the figure across so the number on screen keeps its meaning:
     // ₹100 excl. becomes ₹118 incl., not a blank box.
     if (on) setDraft(String(round2(inclusiveFromExclusive(value, cgst, sgst))));
+    // A deliberate flip always recomputes, even if it is the first one.
+    settled.current = true;
     setInclusive(on);
+    writeRemembered(rememberKey, on);
   };
 
   const split = splitInclusive(
@@ -610,17 +659,31 @@ export function InclusivePriceField({
           wanting to know the shelf price is just as common as the reverse. */}
       {hasGst && (
         <div className="mt-2 rounded-xl border border-emerald-700/30 bg-emerald-900/20 px-3 py-2 space-y-1">
-          <Row label="Base price" value={split.base} strong={inclusive} />
+          {/* Say which way the sum ran. Without this the panel reads as "18%
+              of the number I typed", so ₹1,000 at 18% looks like it should
+              show 90 + 90 = 180. It shows 76.27 + 76.27 because the tax is
+              being taken OUT of the 1,000, not added on top — the arithmetic
+              was right and the panel simply never said which it was doing. */}
+          <p className="text-[11px] text-emerald-400/60 leading-snug pb-1 border-b border-emerald-700/20">
+            {inclusive
+              ? `GST is taken out of the ${fmtCurrency(split.total)} you typed.`
+              : `GST is added on top of the ${fmtCurrency(split.base)} you typed.`}
+          </p>
+          <Row label="Base price (excl. GST)" value={split.base} strong={inclusive} />
           <Row label={`CGST (${num(cgst)}%)`} value={split.cgst} />
           <Row label={`SGST (${num(sgst)}%)`} value={split.sgst} />
           <div className="border-t border-emerald-700/30 pt-1">
-            <Row label="Inclusive total" value={split.total} strong={!inclusive} />
+            <Row label="Total (incl. GST)" value={split.total} strong={!inclusive} />
           </div>
         </div>
       )}
       {!hasGst && (
+        /* No direction in this sentence. It is shown under BOTH price fields,
+           and "below" was simply wrong for the one that sits under the
+           CGST/SGST inputs rather than above them. A hint that names a
+           direction also goes stale the next time the form is reordered. */
         <p className="mt-1.5 text-xs text-emerald-500/50">
-          Set CGST / SGST below to split this price.
+          Set CGST / SGST to split this price.
         </p>
       )}
     </div>

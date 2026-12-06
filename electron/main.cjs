@@ -50,12 +50,34 @@ function createWindow() {
     minHeight: 700,
     title: 'AgriStore',
     autoHideMenuBar: false,
+    // Chromium paints the window's own background before the page has one.
+    // The default is white, so opening the app flashed a white rectangle in
+    // front of the dark boot splash. This is the Forest Green theme's
+    // background — the same colour index.html then paints, so there is nothing
+    // to see at the seam.
+    backgroundColor: '#1a2e1a',
+    // Hold the window back until it has something to show. Without this it
+    // appears empty and is then filled in, which reads as a stall on a cold
+    // start; with it, the window arrives with the splash already drawn.
+    show: false,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
       preload: path.join(__dirname, 'preload.cjs')
     }
   });
+
+  // ready-to-show fires after the first paint. The timer is a backstop: if the
+  // renderer fails to get there, a window the user cannot see is far worse
+  // than one that appears a beat early.
+  let shown = false;
+  const reveal = () => {
+    if (shown || !mainWindow || mainWindow.isDestroyed()) return;
+    shown = true;
+    mainWindow.show();
+  };
+  mainWindow.once('ready-to-show', reveal);
+  setTimeout(reveal, 4000);
 
   const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
 
@@ -277,6 +299,16 @@ ipcMain.handle('db-put-all', async (event, tableName, dataArray) => {
   }
 });
 
+ipcMain.handle('db-replace-all', async (event, tableName, dataArray) => {
+  if (!useSQLite || !sqliteDB) return { success: false, error: 'SQLite not available' };
+  try {
+    sqliteDB.replaceAll(tableName, dataArray);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 ipcMain.handle('db-clear', async (event, tableName) => {
   if (!useSQLite || !sqliteDB) return { success: false, error: 'SQLite not available' };
   try {
@@ -483,13 +515,48 @@ ipcMain.handle('updater:install', async () => {
 
 ipcMain.handle('updater:get-version', () => app.getVersion());
 
-app.whenReady().then(() => {
-  createWindow();
-  // Only run auto-update in packaged (production) builds
-  if (app.isPackaged) {
-    setupAutoUpdater();
-  }
-});
+// ── One instance only ─────────────────────────────────────────────────────────
+// Without this lock a second copy of the app opens against the SAME SQLite
+// file, and the two windows silently destroy each other's work.
+//
+// Each window holds its own in-memory copy of every collection, and a save
+// writes the WHOLE collection back (replaceAll deletes any row not in the
+// array it is handed). So:
+//
+//   1. Both windows load the same six customers.
+//   2. Window A adds one and saves  -> seven rows on disk.
+//   3. Window B, still holding its stale six, saves anything at all
+//      -> six rows on disk, and A's new customer is gone.
+//
+// Nothing warns anybody; the record simply disappears. Double-clicking a
+// desktop icon twice is all it takes, which on Windows is routine.
+//
+// Taking the lock makes the second launch hand its arguments to the first and
+// quit, so there is only ever one writer.
+const gotTheLock = app.requestSingleInstanceLock();
+
+if (!gotTheLock) {
+  app.quit();
+} else {
+  // A second launch raises the window that is already open, so the behaviour
+  // the user sees is "the app comes to the front" rather than "nothing
+  // happened".
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+
+  app.whenReady().then(() => {
+    createWindow();
+    // Only run auto-update in packaged (production) builds
+    if (app.isPackaged) {
+      setupAutoUpdater();
+    }
+  });
+}
 
 // ── Auto-backup IPC ─────────────────────────────────────────────────
 ipcMain.handle('auto-backup-list', async () => {

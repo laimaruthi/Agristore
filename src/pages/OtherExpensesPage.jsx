@@ -7,6 +7,8 @@
 import { useState, useMemo } from "react";
 import { Btn, Input, Modal, Badge, useToast } from "../components/UIComponents";
 import { fmtCurrency, today } from "../utils/helpers";
+import PageStats from "../components/PageStats";
+import { monthOverMonth, formatDelta, formatDiff, monthOf, currentMonth, previousMonth } from "../utils/periodStats";
 import { Icon } from "../components/Icon";
 
 const DEFAULT_CATEGORIES = [
@@ -36,6 +38,7 @@ export default function OtherExpensesPage({
   setOtherExpenses,
   addActivity,
   user,
+  storeInfo = {},
 }) {
   const showToast = useToast();
   const todayStr = today();
@@ -155,6 +158,42 @@ export default function OtherExpensesPage({
         .reduce((s, e) => s + (Number(e.amount) || 0), 0),
     [otherExpenses, thisMonth]
   );
+  // ── Summary strip ─────────────────────────────────────────────────────────
+  const expenseTiles = useMemo(() => {
+    const mom = monthOverMonth(otherExpenses, (e) => e.date, (e) => Number(e.amount) || 0);
+    const thisKey = currentMonth();
+    const lastKey = previousMonth(thisKey);
+    const thisMonthRows = otherExpenses.filter((e) => monthOf(e.date) === thisKey);
+
+    // Biggest head this month. A category name, so there is nothing to count
+    // up to and no percentage to compare it against.
+    const byHead = {};
+    for (const e of thisMonthRows) {
+      const head = (e.category || "Uncategorised").trim() || "Uncategorised";
+      byHead[head] = (byHead[head] || 0) + (Number(e.amount) || 0);
+    }
+    const [topHead, topAmount] = Object.entries(byHead).sort((a, b) => b[1] - a[1])[0] || [null, 0];
+
+    // Cash vs everything else, this month.
+    const cash = thisMonthRows
+      .filter((e) => !e.mode || /cash/i.test(e.mode))
+      .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const cashPct = mom.current > 0 ? Math.round((cash / mom.current) * 100) : 0;
+
+    return [
+      { label: "This month", value: mom.current, format: fmtCurrency,
+        sub: `${thisMonthRows.length} entr${thisMonthRows.length === 1 ? "y" : "ies"}`,
+        delta: formatDelta(mom.pct, { goodWhenUp: false }) },
+      { label: "Biggest head", value: topAmount, format: fmtCurrency,
+        sub: topHead || "nothing yet", countUp: topAmount > 0 },
+      { label: "Cash paid", value: cash, format: fmtCurrency,
+        sub: mom.current > 0 ? `${cashPct}% of spend` : "no spend yet" },
+      { label: "Vs last month", value: mom.diff, format: (n) => `${mom.diff >= 0 ? "+" : "−"}${fmtCurrency(Math.abs(n))}`,
+        sub: `was ${fmtCurrency(mom.previous)}`,
+        delta: formatDelta(mom.pct, { goodWhenUp: false }) },
+    ];
+  }, [otherExpenses]);
+
   const totalFiltered = useMemo(
     () => filtered.reduce((s, e) => s + (Number(e.amount) || 0), 0),
     [filtered]
@@ -191,12 +230,10 @@ export default function OtherExpensesPage({
         </Btn>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <KPI label="Today" value={fmtCurrency(totalToday)} />
-        <KPI label="This Month" value={fmtCurrency(totalMonth)} tone="amber" />
-        <KPI label="All Time" value={fmtCurrency(totalAll)} tone="red" />
-      </div>
+      {/* The three Today/Month/All-time cards this replaces said what was
+          spent but never whether that was unusual. Each tile now carries the
+          comparison that makes the figure mean something. */}
+      <PageStats tiles={expenseTiles} label="Expense summary" />
 
       {/* Filters */}
       <div className="flex gap-2 flex-wrap items-center">

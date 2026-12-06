@@ -99,8 +99,30 @@ class SQLiteStore {
     return true;
   }
 
-  // Clear + putAll fallback for SQLite (deletions stick across reload)
+  // Replace a table's contents. Every save in the app lands here.
+  //
+  // Prefer the single transactional IPC: the main process deletes and
+  // re-inserts inside ONE transaction, so a failure rolls back both and the
+  // previous contents survive.
+  //
+  // The clear()+putAll() path below is kept only for an older preload that
+  // has no db-replace-all channel. It is NOT equivalent: clear() commits on
+  // its own, so a failure between the two calls leaves the table empty for
+  // good. That is the bug this method existed as, and the reason the
+  // preferred path is checked first rather than used opportunistically.
   async replaceAll(storeName, dataArray) {
+    if (typeof this.api.replaceAll === 'function') {
+      const result = await this.api.replaceAll(storeName, dataArray || []);
+      if (!result || !result.success) {
+        const msg = (result && result.error) || 'replaceAll failed';
+        console.error(`SQLite replaceAll error:`, msg);
+        throw new Error(msg);
+      }
+      return true;
+    }
+
+    // Legacy two-step fallback. Unsafe by construction — see above.
+    console.warn('[localDatabase] db-replace-all unavailable; falling back to a non-atomic clear + putAll');
     try { await this.api.clear(storeName); } catch (e) { /* ignore */ }
     const result = await this.api.putAll(storeName, dataArray || []);
     if (!result.success) {
@@ -454,14 +476,10 @@ class IndexedDBStore {
       if (!Array.isArray(records)) continue;
       
       try {
-        // Clear existing data
-        await this.clear(storeName);
-        
-        // Import new data
-        if (records.length > 0) {
-          await this.putAll(storeName, records);
-        }
-        
+        // One atomic swap. Clearing first and importing second meant a failure
+        // between the two left that store empty and committed.
+        await this.replaceAll(storeName, records);
+
         results.imported[storeName] = records.length;
       } catch (err) {
         results.errors.push({ store: storeName, error: err.message });

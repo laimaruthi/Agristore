@@ -2,8 +2,8 @@
  * Store Settings Page - Store info, themes, backups, Google Drive sync
  */
 import { useState, useRef, useEffect, useMemo } from "react";
+import { beginBulkWrite, endBulkWrite } from "../services/dataHooks";
 import { Modal, Btn, Input, useToast } from "../components/UIComponents";
-import FontSizeControl from "../components/FontSizeControl";
 import { today, exportCSV } from "../utils/helpers";
 import { FirebaseSyncSettings } from "../components/FirebaseSyncComponents";
 import UpdateSettings from "../components/UpdateSettings";
@@ -34,13 +34,31 @@ function StoreSettingsPage({
   recordGDriveError,
   getGDriveBackupStats,
   GDRIVE_RATE_LIMIT,
-  THEMES,
   LocalBackupSection
 }) {
   const [form, setForm] = useState(() => {
     const bgFromStorage = localStorage.getItem("bgImage_store") || "";
     return { ...storeInfo, bgImage: bgFromStorage || storeInfo.bgImage };
   });
+
+  // `form` is seeded ONCE, from whatever storeInfo held at mount. storeInfo is
+  // read asynchronously from the database, so opening this page before that
+  // read lands seeded the form from an empty object — every field rendered
+  // blank, as though the store had no details saved.
+  //
+  // This fills them in when the real data arrives, and runs at most once:
+  //  • guarded by hydratedRef, so later storeInfo updates (the layout toggle
+  //    below writes one) cannot re-stomp the form mid-edit;
+  //  • merged as { ...storeInfo, ...prev } so anything already typed WINS.
+  //    Spreading the other way round would discard edits made while the read
+  //    was still in flight.
+  const hydratedRef = useRef(Object.keys(storeInfo || {}).length > 0);
+  useEffect(() => {
+    if (hydratedRef.current) return;
+    if (!storeInfo || Object.keys(storeInfo).length === 0) return;
+    hydratedRef.current = true;
+    setForm((prev) => ({ ...storeInfo, ...prev }));
+  }, [storeInfo]);
   const [saved, setSaved] = useState(false);
   const bgRef = useRef(null);
   const [bgError, setBgError] = useState("");
@@ -239,7 +257,11 @@ function StoreSettingsPage({
     
     setRestoreStatus("restoring");
     setRestoreError(null);
-    
+
+    // The operator confirmed this restore against a preview of the file, so
+    // the per-collection drop prompts would just be the same question eight
+    // more times.
+    beginBulkWrite();
     try {
       const d = restorePreview.data;
 
@@ -277,6 +299,8 @@ function StoreSettingsPage({
     } catch (err) {
       setRestoreError("Restore failed: " + err.message);
       setRestoreStatus("error");
+    } finally {
+      endBulkWrite();
     }
   };
 
@@ -339,8 +363,28 @@ function StoreSettingsPage({
     reader.readAsDataURL(file);
   };
   const ff = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
+
+  // Dashboard layout. Written to BOTH places on purpose:
+  //  • setStoreInfo applies it immediately, the way the theme does — a display
+  //    preference that needs a separate "Save" click feels broken.
+  //  • setForm keeps the page's own copy in step. `form` is seeded from
+  //    storeInfo once and never resyncs, so leaving it stale would mean the
+  //    next Save Settings wrote the OLD layout back over the new one.
+  const setDashboardUI = (mode) => {
+    setForm((p) => ({ ...p, dashboardUI: mode }));
+    setStoreInfo((prev) => ({ ...(prev || {}), dashboardUI: mode }));
+  };
+  // storeInfo is the value App.jsx actually renders from, so it is the one to
+  // reflect here. Anything but "new" is the classic layout.
+  const dashboardUI = storeInfo?.dashboardUI === "new" ? "new" : "classic";
   const save = () => {
-    setStoreInfo({ ...form, bgImage: "" }); // bgImage never goes to Firestore
+    // MERGE, never replace. `form` is seeded once from storeInfo and does not
+    // resync, so a wholesale replace drops any key the form has never heard of
+    // — including settings written from outside this page (the theme, picked in
+    // the display dock; the dashboard layout, toggled below) and anything saved
+    // after this component mounted. Spreading `prev` first keeps those; `form`
+    // still wins for every field this page actually edits.
+    setStoreInfo((prev) => ({ ...(prev || {}), ...form, bgImage: "" })); // bgImage never goes to Firestore
     if (setBgImageLocal) setBgImageLocal(form.bgImage || ""); // update parent for live CSS
     setSaved(true); 
     showToast("Store settings saved successfully", "success");
@@ -366,7 +410,15 @@ function StoreSettingsPage({
   return (
     <div className="space-y-5">
       {/* ✅ Sticky Header with Save Button */}
-      <div className="sticky top-0 z-20 -mx-4 px-4 py-3 bg-gradient-to-r from-emerald-900/95 to-emerald-800/95 backdrop-blur-sm border-b border-emerald-700/30 flex items-center justify-between">
+      {/* A sticky page header is a SURFACE, not a control.
+          It used to be `bg-gradient-to-r from-emerald-900/95 to-emerald-800/95`
+          — and the theme bridge maps emerald gradients onto the theme's button
+          gradient, because that is what an emerald gradient is in every other
+          place this app uses one. So this bar rendered as a full-width primary
+          button: bright, saturated, with the heading sitting on it at poor
+          contrast. It takes the solid theme surface instead, which is what it
+          was always trying to be. */}
+      <div className="sticky top-0 z-20 -mx-4 px-4 py-3 settings-bar backdrop-blur-sm border-b t-border flex items-center justify-between">
         <h1 className="text-2xl font-bold page-title">Store Settings</h1>
         <div className="flex items-center gap-3">
           {saved && <span className="text-emerald-400 text-sm font-semibold bg-emerald-900/40 px-3 py-1.5 rounded-xl border border-emerald-600/30">✓ Saved!</span>}
@@ -396,44 +448,62 @@ function StoreSettingsPage({
             </div>
           </div>
 
-          {/* Text size. Sits with Theme because both are display preferences,
-              but note the different persistence: the theme is part of the
-              store record and syncs, text size is per-device. */}
+          {/* Theme and Text Size used to be two cards here. They are display
+              preferences that EVERY user wants — most of all the staff member
+              on the counter PC, who cannot open this page at all — so they now
+              live in the dock pinned to the bottom-left corner of every screen
+              (components/DisplayDock.jsx). Keeping a second copy here would
+              mean two controls for one setting, which is how they drift. */}
           <div className="card p-5">
-            <h2 className="font-bold t-primary mb-1">🔤 Text Size</h2>
-            <p className="text-xs t-muted mb-4">
-              Make everything larger or smaller. Saved for this computer only, so the
-              counter PC and the office laptop can each have their own.
+            <h2 className="font-bold t-primary mb-1">🎨 Theme &amp; Text Size</h2>
+            <p className="text-xs t-muted">
+              These moved to the <strong className="t-secondary">palette button in the bottom-left corner</strong>,
+              so they are reachable from any page and by any signed-in user — not just managers.
             </p>
-            <FontSizeControl />
           </div>
 
-          {/* ✅ Theme Selector */}
+          {/* Dashboard layout — the one display preference that belongs on this
+              page rather than in the dock, because it changes what the page IS
+              rather than how it looks, and it is a store-wide decision. */}
           <div className="card p-5">
-            <h2 className="font-bold t-primary mb-1">🎨 Theme</h2>
-            <p className="text-xs t-muted mb-4">Choose a color theme. Text colours adapt to keep contrast readable.</p>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-              {Object.entries(THEMES).map(([key, th]) => (
-                <button key={key} onClick={() => {
-                  // Apply live. A theme is a display preference, not form data
-                  // that needs validating, and a tick that changes nothing on
-                  // screen reads as a bug (it did to us).
-                  setForm((p) => ({ ...p, theme: key }));
-                  setStoreInfo((prev) => ({ ...(prev || {}), theme: key }));
-                }}
-                  className={`flex items-center gap-3 px-3 py-3 rounded-xl border transition-all ${form.theme === key ? "border-2 shadow-lg" : "border opacity-80 hover:opacity-100 hover:scale-[1.02]"}`}
-                  style={{ 
-                    background: th.cardBg, 
-                    borderColor: form.theme === key ? th.accentFrom : th.cardBorder,
-                    boxShadow: form.theme === key ? `0 0 0 3px ${th.focusRing}` : "none"
-                  }}>
-                  <div className="w-8 h-8 rounded-lg flex-shrink-0 shadow-md" style={{ background: `linear-gradient(135deg,${th.btnFrom},${th.btnTo})` }}></div>
-                  <span className="text-xs font-semibold truncate" style={{ color: th.textPrimary }}>{th.name}</span>
-                  {form.theme === key && <span className="ml-auto text-sm" style={{ color: th.accentFrom }}>✓</span>}
-                </button>
-              ))}
+            <h2 className="font-bold t-primary mb-1">📊 Dashboard Layout</h2>
+            <p className="text-xs t-muted mb-4">
+              Applies immediately to everyone who signs in on this store.
+            </p>
+
+            <div
+              className="flex gap-2 p-1 rounded-xl border t-border"
+              style={{ background: "var(--t-input-bg)" }}
+              role="group"
+              aria-label="Dashboard layout"
+            >
+              {[
+                { id: "classic", label: "Classic", hint: "Count tiles first" },
+                { id: "new", label: "Counter View", hint: "What needs doing first" },
+              ].map((opt) => {
+                const active = dashboardUI === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setDashboardUI(opt.id)}
+                    aria-pressed={active}
+                    className={`flex-1 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all ${
+                      active ? "t-btn-grad text-white shadow-md" : "t-secondary hover:t-primary"
+                    }`}
+                  >
+                    {opt.label}
+                    <span className="block text-xs font-normal opacity-75 mt-0.5">{opt.hint}</span>
+                  </button>
+                );
+              })}
             </div>
-            <p className="text-xs t-muted mt-4">Themes apply immediately and are saved as you pick them.</p>
+
+            <p className="text-xs t-muted mt-3">
+              {dashboardUI === "new"
+                ? "Counter View opens with a severity-ordered list of what needs attention — low stock, overdue payments, undelivered invoices, expiring batches — with the money summary above it."
+                : "Classic opens with the count tiles and the revenue report, exactly as before."}
+            </p>
           </div>
 
           {/* ✅ Background Image */}

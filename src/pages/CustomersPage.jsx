@@ -2,6 +2,7 @@
 // Customer management with CRUD, import/export, and history
 
 import React, { useState, useRef, useMemo, useEffect } from 'react';
+import TransactionSuccess from "../components/TransactionSuccess";
 import * as XLSX from 'xlsx';
 import { can } from '../utils/permissions';
 import { 
@@ -24,8 +25,11 @@ import {
   newId, 
   daysSinceInvoice, 
   isOverdue, 
+  num,
   exportCSV 
 } from '../utils/helpers';
+import PageStats from '../components/PageStats';
+import { monthOverMonth, formatDelta } from '../utils/periodStats';
 
 export function CustomersPage({ 
   customers, 
@@ -53,9 +57,47 @@ export function CustomersPage({
   const [sortBy, setSortBy] = useState("name"); // name, recent, due, oldest
   const [expandedId, setExpandedId] = useState(null);
   const [quickPayCustomer, setQuickPayCustomer] = useState(null);
+  // One wrapper every view branch returns through — see InvoicesPage for the
+  // bug this prevents.
+  const [justCreated, setJustCreated] = useState(null);
+  const withOverlay = (content) => (
+    <>
+      {justCreated && <TransactionSuccess {...justCreated} onDone={() => setJustCreated(null)} />}
+      {content}
+    </>
+  );
+
   const [modal, setModal] = useState(null);
   const [selected, setSelected] = useState(null);
   const [histPayModal, setHistPayModal] = useState(null);
+
+  // Quick Pay's outstanding list, hoisted out of the JSX so the effect below
+  // can see it as well as the dialog.
+  const quickPayUnpaid = useMemo(() => {
+    if (!quickPayCustomer) return [];
+    return (invoices || [])
+      .filter((inv) => inv.customerId === quickPayCustomer.id && (inv.total - (inv.paidAmount || 0)) > 0)
+      .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+  }, [quickPayCustomer, invoices]);
+
+  /**
+   * Close Quick Pay once the last invoice is settled.
+   *
+   * Clearing a customer's final due used to leave the dialog sitting there
+   * reading "₹0.00 — 0 unpaid invoices — No unpaid invoices", which is a
+   * dialog with nothing left to do in it and a Close button as its only
+   * option. The payment overlay already confirms what happened, so this just
+   * gets out of the way.
+   *
+   * Gated on `histPayModal` being clear so it fires after the payment dialog
+   * has finished, not through it; and it only closes a list that has BECOME
+   * empty — the Pay button on a row only appears when something is due, so a
+   * dialog that opens empty is not a case that arises.
+   */
+  useEffect(() => {
+    if (!quickPayCustomer || histPayModal) return;
+    if (quickPayUnpaid.length === 0) setQuickPayCustomer(null);
+  }, [quickPayCustomer, histPayModal, quickPayUnpaid]);
   const showToast = useToast();
 
   // ✅ Helper to calculate customer due
@@ -117,6 +159,10 @@ export function CustomersPage({
       let overdueBalance = 0;
       let oldestDays = 0;
       let hasPendingDelivery = false;
+      // The invoices themselves, not just a yes/no. The filter could already
+      // tell you a customer had something outstanding; it could not tell you
+      // which invoice, so you had to open each one to find out.
+      const pendingDeliveryInvs = [];
       let lastVisit = null;
       myInvs.forEach((inv) => {
         const bal = (inv.total || 0) - (inv.paidAmount || 0);
@@ -127,10 +173,13 @@ export function CustomersPage({
           const d = daysSinceInvoice(inv.date);
           if (d > oldestDays) oldestDays = d;
         }
-        if (Array.isArray(inv.items) && inv.items.some((l) => !l.delivered)) hasPendingDelivery = true;
+        if (Array.isArray(inv.items) && inv.items.some((l) => !l.delivered)) {
+          hasPendingDelivery = true;
+          pendingDeliveryInvs.push(inv);
+        }
         if (inv.date && (!lastVisit || inv.date > lastVisit)) lastVisit = inv.date;
       });
-      return { ...c, _myInvs: myInvs, _totalDue: totalDue, _overdueInvs: overdueInvs, _overdueBalance: overdueBalance, _oldestDays: oldestDays, _hasPendingDelivery: hasPendingDelivery, _lastVisit: lastVisit };
+      return { ...c, _myInvs: myInvs, _totalDue: totalDue, _overdueInvs: overdueInvs, _overdueBalance: overdueBalance, _oldestDays: oldestDays, _hasPendingDelivery: hasPendingDelivery, _pendingDeliveryInvs: pendingDeliveryInvs, _lastVisit: lastVisit };
     });
   }, [customers, invoices]);
 
@@ -211,6 +260,11 @@ export function CustomersPage({
       setCustomers((p) => [...p, { ...form, id: newId(customers) }]); 
       addActivity(`New customer added: ${form.name}`, "customer"); 
       showToast(`Customer "${form.name}" added successfully`, "success");
+      setJustCreated({
+        title: "Customer added",
+        headline: form.name,
+        sub: form.phone || form.address || "No contact details yet",
+      });
     } else { 
       setCustomers((p) => p.map((c) => c.id === selected.id ? { ...c, ...form } : c)); 
       addActivity(`Customer updated: ${form.name}`, "customer"); 
@@ -252,6 +306,7 @@ export function CustomersPage({
       setCustomers((p) => [...p, ...imported]); 
       addActivity(`${imported.length} customers imported`, "customer");
       showToast(`${imported.length} customers imported from CSV`, "success");
+    setJustCreated({ title: "Customers imported", headline: `${imported.length} customer${imported.length > 1 ? "s" : ""}`, sub: "from CSV" });
     };
     reader.readAsText(file); e.target.value = "";
   };
@@ -334,17 +389,18 @@ export function CustomersPage({
     setCustomers((p) => [...p, ...imported]);
     addActivity(`${imported.length} customers imported from Excel`, "customer");
     showToast(`${imported.length} customers imported from Excel`, "success");
+    setJustCreated({ title: "Customers imported", headline: `${imported.length} customer${imported.length > 1 ? "s" : ""}`, sub: "from Excel" });
     setXlsxPreview(null);
   };
 
   // History panel state
   const [historyCustomer, setHistoryCustomer] = useState(null);
 
-  return (
+  return withOverlay(
     <div className="space-y-5">
       {/* Customer list */}
       <div className="w-full">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
           <h1 className="text-2xl font-bold page-title flex items-center gap-2">
             <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-emerald-400">
               <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
@@ -373,7 +429,7 @@ export function CustomersPage({
         </div>
         
         <input 
-          className="w-full border border-emerald-700/30 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 bg-emerald-900/30 shadow-sm mt-1 mb-3" 
+          className="w-full border border-emerald-700/30 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 bg-emerald-900/30 shadow-sm mt-4 mb-3" 
           placeholder="Search by name, phone or Aadhar…" 
           value={search} 
           onChange={(e) => setSearch(e.target.value)}
@@ -437,23 +493,72 @@ export function CustomersPage({
           const withDueCount = annotated.filter((c) => c._totalDue > 0).length;
           const grandTotalDue = annotated.reduce((s, c) => s + c._totalDue, 0);
           const overdue30 = annotated.filter((c) => c._oldestDays >= 30).length;
-          const pendingDelivery = annotated.filter((c) => c._hasPendingDelivery).length;
-          const cards = [
-            { l: "Total Customers", v: totalCustomers, color: "text-emerald-400", icon: "👥" },
-            { l: "With Due", v: withDueCount, color: "text-amber-400", icon: "💰" },
-            { l: "Total Due", v: fmtCurrency(grandTotalDue), color: grandTotalDue > 0 ? "text-red-400" : "text-emerald-400", icon: "₹" },
-            { l: "Overdue 30d+", v: overdue30, color: overdue30 > 0 ? "text-purple-400" : "text-emerald-500/50", icon: "⏰" },
-            { l: "Pending Delivery", v: pendingDelivery, color: pendingDelivery > 0 ? "text-blue-400" : "text-emerald-500/50", icon: "🚚" },
+          // INVOICES awaiting delivery, not customers. The tile used to count
+          // customers, so "2" beside a lorry read as two deliveries when it
+          // could be two customers holding nine invoices between them — and
+          // this tile is the one people act on when planning a run.
+          const pendingDelivery = annotated.reduce((n, c) => n + c._pendingDeliveryInvs.length, 0);
+          const pendingDeliveryCustomers = annotated.filter((c) => c._hasPendingDelivery).length;
+          // Money actually received, and how it compares with last month.
+          const collected = (invoices || []).reduce((sum, i) => sum + num(i.paidAmount), 0);
+          const collectedMom = monthOverMonth(
+            (invoices || []).flatMap((i) => i.payments || []),
+            (pm) => pm.date, (pm) => num(pm.amount));
+
+          // "Active" means bought in the last 7 days. A buyer on the books who
+          // last came in March is not someone to plan around.
+          const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+          const boughtThisWeek = annotated.filter(
+            (c) => c._lastVisit && String(c._lastVisit).slice(0, 10) >= weekAgo).length;
+
+          const billed = (invoices || []).reduce((sum, i) => sum + num(i.total), 0);
+          const avgBasket = (invoices || []).length ? billed / invoices.length : 0;
+          const basketMom = monthOverMonth(invoices || [], (i) => i.date, (i) => num(i.total));
+          const countMom  = monthOverMonth(invoices || [], (i) => i.date);
+          const avgNow  = countMom.current  > 0 ? basketMom.current  / countMom.current  : 0;
+          const avgPrev = countMom.previous > 0 ? basketMom.previous / countMom.previous : 0;
+          const avgPct  = avgPrev > 0 ? ((avgNow - avgPrev) / avgPrev) * 100 : null;
+
+          const tiles = [
+            { label: "Outstanding", value: grandTotalDue, format: fmtCurrency,
+              sub: withDueCount
+                ? `across ${withDueCount} customer${withDueCount === 1 ? "" : "s"}`
+                : "nothing owed",
+              alert: grandTotalDue > 0 },
+            // All-time total, so the month-over-month arrow is left off and
+            // the month's own receipts are named in the subtitle instead.
+            { label: "Collected", value: collected, format: fmtCurrency,
+              sub: `all time · ${fmtCurrency(collectedMom.current)} this month` },
+            { label: "Active buyers", value: totalCustomers,
+              sub: `${boughtThisWeek} bought this week` },
+            // All-time average, so no month-over-month arrow — it would be
+            // comparing a different window from the figure shown.
+            { label: "Avg basket", value: avgBasket, format: fmtCurrency,
+              sub: countMom.current > 0
+                ? `per invoice · ${fmtCurrency(avgNow)} this month`
+                : "per invoice · none this month" },
           ];
+
           return (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 mb-3">
-              {cards.map((c) => (
-                <div key={c.l} className="p-3 rounded-xl text-center" style={{ background:"rgba(16,185,129,.08)", border:"1px solid rgba(34,197,94,.15)" }}>
-                  <p className="text-xs text-emerald-500/60 mb-1"><span aria-hidden="true">{c.icon}</span> {c.l}</p>
-                  <p className={`text-lg font-bold ${c.color}`}>{c.v}</p>
-                </div>
-              ))}
-            </div>
+            <>
+              <PageStats tiles={tiles} label="Customer summary" />
+              {/* Deliveries owed and ageing are actions, not measures of the
+                  book, so they sit on one line under the money strip rather
+                  than competing with it for a tile. */}
+              {(pendingDelivery > 0 || overdue30 > 0) && (
+                <p className="text-xs t-muted mb-3 flex items-center gap-2 flex-wrap">
+                  {pendingDelivery > 0 && (
+                    <span className="cv-chip sev-warn">
+                      {pendingDelivery} invoice{pendingDelivery === 1 ? "" : "s"} awaiting delivery
+                    </span>
+                  )}
+                  {pendingDelivery > 0 && (
+                    <span>across {pendingDeliveryCustomers} customer{pendingDeliveryCustomers === 1 ? "" : "s"}</span>
+                  )}
+                  {overdue30 > 0 && <span className="cv-chip sev-crit">{overdue30} overdue 30d+</span>}
+                </p>
+              )}
+            </>
           );
         })()}
         
@@ -509,6 +614,28 @@ export function CustomersPage({
                           {badgeTier && <Badge color={badgeTier.color}>{badgeTier.txt}</Badge>}
                         </div>
                         {custOverdue.length > 0 && <p className="text-xs text-purple-400 font-bold mt-0.5">💰 {oldestDays}d overdue</p>}
+                        {/* The invoice NUMBERS, right on the row. The Pending
+                            Delivery filter could already narrow the list to
+                            the right customers; it could not say which of
+                            their invoices was waiting, so finding it meant
+                            opening each one in turn. Three at most, then a
+                            count — the row has to stay a row. */}
+                        {c._pendingDeliveryInvs.length > 0 && (
+                          <p className="text-xs text-blue-300 font-semibold mt-0.5 flex items-center gap-1 flex-wrap">
+                            <span aria-hidden="true">🚚</span>
+                            <span>To deliver:</span>
+                            {c._pendingDeliveryInvs.slice(0, 3).map((inv) => (
+                              <button
+                                key={inv.id}
+                                onClick={() => goToInvoice(inv)}
+                                className="font-mono underline underline-offset-2 hover:opacity-80"
+                              >{inv.id}</button>
+                            ))}
+                            {c._pendingDeliveryInvs.length > 3 && (
+                              <span className="t-muted">+{c._pendingDeliveryInvs.length - 3} more</span>
+                            )}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-emerald-400/70">{c.phone}</td>
                       <td className="px-4 py-3 text-emerald-400/70 font-mono text-xs">{c.aadhar || "—"}</td>
@@ -565,18 +692,35 @@ export function CustomersPage({
                               </div>
                             ))}
                           </div>
-                          <p className="text-xs font-bold text-emerald-500/60 uppercase mb-1.5">Last 5 invoices</p>
+                          {/* With the Pending Delivery filter on, the pending
+                              invoices are listed FIRST. Sorted purely by date,
+                              "Last 5 invoices" can leave out the one you
+                              filtered the page to find — which is exactly what
+                              made this hard. */}
+                          <p className="text-xs font-bold text-emerald-500/60 uppercase mb-1.5">
+                            {deliveryFilter === "pending" && c._pendingDeliveryInvs.length > 0
+                              ? "Awaiting delivery first"
+                              : "Last 5 invoices"}
+                          </p>
                           <div className="rounded-lg overflow-hidden" style={{ border:"1px solid rgba(34,197,94,.15)" }}>
                             <table className="w-full text-xs">
                               <thead style={{ background:"rgba(16,185,129,.08)" }}>
                                 <tr>
-                                  {["Invoice","Date","Total","Paid","Balance","Status"].map((h) => (
+                                  {["Invoice","Date","Total","Paid","Balance","Status","Delivery"].map((h) => (
                                     <th key={h} className="px-2 py-1.5 text-left text-emerald-500/60 uppercase font-bold">{h}</th>
                                   ))}
                                 </tr>
                               </thead>
                               <tbody>
-                                {[...c._myInvs].sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 5).map((inv) => {
+                                {(() => {
+                                  const byDate = [...c._myInvs].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+                                  if (deliveryFilter !== "pending") return byDate.slice(0, 5);
+                                  const pendingIds = new Set(c._pendingDeliveryInvs.map((i) => i.id));
+                                  return [
+                                    ...byDate.filter((i) => pendingIds.has(i.id)),
+                                    ...byDate.filter((i) => !pendingIds.has(i.id)),
+                                  ].slice(0, 5);
+                                })().map((inv) => {
                                   const bal = (inv.total || 0) - (inv.paidAmount || 0);
                                   const ovd = isOverdue(inv);
                                   return (
@@ -591,6 +735,22 @@ export function CustomersPage({
                                       <td className="px-2 py-1.5">
                                         <Badge color={inv.status === "paid" ? "green" : inv.status === "partial" ? "yellow" : "red"}>{inv.status}</Badge>
                                         {ovd && <Badge color="indigo">⏰</Badge>}
+                                      </td>
+                                      {/* Delivery is independent of payment: an
+                                          invoice can be paid in full and still
+                                          have goods to go out. Showing the
+                                          count rather than a tick says how much
+                                          is left, which is what you need when
+                                          you are loading the van. */}
+                                      <td className="px-2 py-1.5 whitespace-nowrap">
+                                        {(() => {
+                                          const lines = Array.isArray(inv.items) ? inv.items : [];
+                                          if (lines.length === 0) return <span className="text-emerald-500/50">—</span>;
+                                          const out = lines.filter((l) => !l.delivered).length;
+                                          return out === 0
+                                            ? <Badge color="green">✓ delivered</Badge>
+                                            : <Badge color="yellow">🚚 {out} of {lines.length} pending</Badge>;
+                                        })()}
                                       </td>
                                     </tr>
                                   );
@@ -645,7 +805,7 @@ export function CustomersPage({
                 <Input label="GSTIN (for B2B)" value={form.gstin || ""} onChange={ff("gstin")} placeholder="33XXXXX1234X1Z5" hint="Optional - for registered dealers" />
                 <Input label="Credit Limit" type="number" value={form.creditLimit || ""} onChange={ff("creditLimit")} placeholder="0" hint="Maximum credit allowed" />
               </div>
-              <div className="flex gap-2 pt-2">
+              <div className="modal-footer flex gap-2">
                 <Btn onClick={save}>Save</Btn>
                 <Btn variant="secondary" onClick={() => setModal(null)}>Cancel</Btn>
               </div>
@@ -729,11 +889,25 @@ export function CustomersPage({
         </Modal>
       )}
 
+      {/* Record Payment lives HERE, at the page's top level, and not inside the
+          Quick Pay or History dialogs that open it.
+          It used to be nested inside the Quick Pay modal — whose own
+          condition is `quickPayCustomer && !histPayModal`. Setting
+          histPayModal therefore unmounted the subtree that was supposed to
+          render the payment dialog, so clicking Pay inside Quick Pay closed
+          everything and opened nothing. Hoisted out, it survives whichever
+          parent closes. */}
+      {histPayModal && (
+        <RecordPaymentModal
+          invoice={histPayModal}
+          onRecord={recordHistPayment}
+          onClose={() => setHistPayModal(null)}
+        />
+      )}
+
       {quickPayCustomer && !histPayModal && (() => {
         const qc = quickPayCustomer;
-        const unpaid = (invoices || [])
-          .filter((inv) => inv.customerId === qc.id && (inv.total - (inv.paidAmount || 0)) > 0)
-          .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+        const unpaid = quickPayUnpaid;
         const totalUnpaid = unpaid.reduce((s, inv) => s + (inv.total - (inv.paidAmount || 0)), 0);
         return (
           <Modal title={`💵 Quick Pay — ${qc.name}`} onClose={() => setQuickPayCustomer(null)}>
@@ -770,13 +944,6 @@ export function CustomersPage({
                 <Btn variant="secondary" onClick={() => setQuickPayCustomer(null)}>Close</Btn>
               </div>
             </div>
-            {histPayModal && (
-              <RecordPaymentModal
-                invoice={histPayModal}
-                onRecord={recordHistPayment}
-                onClose={() => setHistPayModal(null)}
-              />
-            )}
           </Modal>
         );
       })()}
@@ -851,7 +1018,11 @@ export function CustomersPage({
                             {balance > 0 && (
                               <button onClick={() => setHistPayModal(inv)} className="px-2 py-1 rounded-lg text-xs font-bold text-white shrink-0" style={{ background:"linear-gradient(135deg,#f59e0b,#d97706)" }}>Pay 💵</button>
                             )}
-                            <button onClick={() => { setHistoryCustomer(null); goToInvoice(inv); }} className="px-2 py-1 rounded-lg text-xs font-semibold shrink-0" style={{ color:"#6ee7b7", border:"1px solid rgba(34,197,94,.3)" }}>🧾</button>
+                            {/* Was a hardcoded #6ee7b7 — a pale mint measuring 1.4:1 on the
+                                white card of the four light themes, i.e. invisible. An inline
+                                colour is the one thing the theme bridge cannot reach, so it
+                                names the token itself. */}
+                            <button onClick={() => { setHistoryCustomer(null); goToInvoice(inv); }} className="px-2 py-1 rounded-lg text-xs font-semibold shrink-0" style={{ color:"var(--t-accent-green)", border:"1px solid var(--t-card-border)" }}>🧾</button>
                           </div>
                         </div>
                         <div className="px-3 py-1.5">
@@ -906,13 +1077,6 @@ export function CustomersPage({
               )}
             </div>
             
-            {histPayModal && (
-              <RecordPaymentModal 
-                invoice={histPayModal} 
-                onRecord={recordHistPayment} 
-                onClose={() => setHistPayModal(null)} 
-              />
-            )}
           </Modal>
         );
       })()}
