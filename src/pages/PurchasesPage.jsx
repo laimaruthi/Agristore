@@ -528,7 +528,7 @@ export default function PurchasesPage({
                 <Input label="CGST %" type="number" value={newItemForm.cgst} onChange={(e) => setNewItemForm((p) => ({ ...p, cgst: e.target.value }))} placeholder="0" />
                 <Input label="SGST %" type="number" value={newItemForm.sgst} onChange={(e) => setNewItemForm((p) => ({ ...p, sgst: e.target.value }))} placeholder="0" />
               </div>
-              <div className="flex gap-2 pt-2"><Btn onClick={saveNewItem} disabled={!newItemForm.name.trim()}>Save Item</Btn><Btn variant="secondary" onClick={() => setShowAddItem(false)}>Cancel</Btn></div>
+              <div className="modal-footer flex gap-2"><Btn onClick={saveNewItem} disabled={!newItemForm.name.trim()}>Save Item</Btn><Btn variant="secondary" onClick={() => setShowAddItem(false)}>Cancel</Btn></div>
             </div>
           </Modal>
         )}
@@ -955,7 +955,7 @@ export default function PurchasesPage({
                 <Input label="CGST %" type="number" value={newItemForm.cgst} onChange={(e) => setNewItemForm((p) => ({ ...p, cgst: e.target.value }))} placeholder="0" />
                 <Input label="SGST %" type="number" value={newItemForm.sgst} onChange={(e) => setNewItemForm((p) => ({ ...p, sgst: e.target.value }))} placeholder="0" />
               </div>
-              <div className="flex gap-2 pt-2"><Btn onClick={saveNewItem} disabled={!newItemForm.name.trim()}>Save Item</Btn><Btn variant="secondary" onClick={() => setShowAddItem(false)}>Cancel</Btn></div>
+              <div className="modal-footer flex gap-2"><Btn onClick={saveNewItem} disabled={!newItemForm.name.trim()}>Save Item</Btn><Btn variant="secondary" onClick={() => setShowAddItem(false)}>Cancel</Btn></div>
             </div>
           </Modal>
         )}

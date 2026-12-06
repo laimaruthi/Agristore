@@ -1128,7 +1128,7 @@ export function ItemsPage({
                 <p className="text-sm text-red-400 font-semibold">⚠️ {formError}</p>
               </div>
             )}
-            <div className="flex gap-2 pt-2">
+            <div className="modal-footer flex gap-2">
               <Btn onClick={save} disabled={isSaving}>{isSaving ? "Saving..." : "Save"}</Btn>
               <Btn variant="secondary" onClick={() => setModal(null)}>Cancel</Btn>
             </div>
@@ -1385,7 +1385,7 @@ export function ItemsPage({
                 <p className="text-sm text-red-400 font-semibold">⚠️ {bulkError}</p>
               </div>
             )}
-            <div className="flex gap-2 border-t pt-3">
+            <div className="modal-footer flex gap-2">
               <Btn onClick={saveBulk} disabled={!bulkRows.some((r) => r.name.trim())}>
                 Save {bulkRows.filter((r) => r.name.trim()).length} Items
               </Btn>

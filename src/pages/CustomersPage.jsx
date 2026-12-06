@@ -805,7 +805,7 @@ export function CustomersPage({
                 <Input label="GSTIN (for B2B)" value={form.gstin || ""} onChange={ff("gstin")} placeholder="33XXXXX1234X1Z5" hint="Optional - for registered dealers" />
                 <Input label="Credit Limit" type="number" value={form.creditLimit || ""} onChange={ff("creditLimit")} placeholder="0" hint="Maximum credit allowed" />
               </div>
-              <div className="flex gap-2 pt-2">
+              <div className="modal-footer flex gap-2">
                 <Btn onClick={save}>Save</Btn>
                 <Btn variant="secondary" onClick={() => setModal(null)}>Cancel</Btn>
               </div>

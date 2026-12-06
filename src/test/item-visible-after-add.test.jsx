@@ -91,3 +91,35 @@ describe('adding while a filter is on', () => {
     expect(screen.queryByText(/filters cleared/i)).toBeNull();
   });
 });
+
+describe('dialog actions stay reachable', () => {
+  const read = (p) => require('node:fs').readFileSync(
+    require('node:path').resolve(__dirname, '../..', p), 'utf8');
+
+  it('the footer is sticky, like the header already was', () => {
+    // The header was pinned so a long dialog kept its title and close button.
+    // The ACTIONS scrolled away just as readily: on a 900px-tall window the
+    // Add Item dialog's Save button sat below the fold, and because the panel
+    // scrolled the dialog looked complete with no way to save.
+    const css = read('src/utils/theme.js');
+    const rule = css.slice(css.indexOf('.modal-footer {'), css.indexOf('.modal-footer {') + 400);
+    expect(rule).toMatch(/position: sticky/);
+    expect(rule).toMatch(/bottom: 0/);
+    // Bled to the panel edges — Modal wraps children in a p-5 box, so without
+    // the negative margin the bar floats with content visible either side.
+    expect(rule).toMatch(/margin: 0\.25rem -1\.25rem -1\.25rem/);
+    // Opaque, or rows scroll visibly through it.
+    expect(rule).toMatch(/background-color:/);
+  });
+
+  it('is applied to every dialog whose form can outgrow the panel', () => {
+    for (const [file, expected] of [
+      ['src/pages/ItemsPage.jsx', 2],       // Add/Edit Item + Add Multiple
+      ['src/pages/CustomersPage.jsx', 1],   // Add/Edit Customer
+      ['src/pages/PurchasesPage.jsx', 2],   // both copies of Add Purchase Item
+    ]) {
+      const n = (read(file).match(/modal-footer/g) || []).length;
+      expect(n, `${file} has ${n} pinned footers, expected ${expected}`).toBe(expected);
+    }
+  });
+});

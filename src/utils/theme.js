@@ -212,6 +212,25 @@ const buildCSS = (t, bgImage) => {
     background-image: linear-gradient(135deg,${t.sectionGradFrom},${t.sectionGradTo});
     background-color: ${t.isDark ? t.dropBg : "#ffffff"};
   }
+  /* The other half of the same problem. The header was pinned so a long
+     dialog kept its title and close button; the ACTIONS scrolled away just
+     as readily. On a 900px-tall window the Add Item dialog's Save button sat
+     below the fold with nothing to say it was there — the panel scrolled, so
+     the dialog looked complete and simply had no way to save.
+
+     Bled out to the panel edges with negative margins because Modal wraps
+     its children in a p-5 box; without that the bar would float inside the
+     padding with content visible either side of it. */
+  .modal-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: 0.25rem -1.25rem -1.25rem;
+    padding: 0.85rem 1.25rem;
+    border-top: 1px solid ${t.cardBorder};
+    background-color: ${t.isDark ? t.dropBg : "#ffffff"};
+    border-radius: 0 0 16px 16px;
+  }
   /* Badge colours come from the accent tokens, which are already chosen per
      theme polarity to clear 4.5:1, and carry !important so the compatibility
      rules below can't repaint a status pill into its own background. */
@@ -381,6 +400,10 @@ const buildCSS = (t, bgImage) => {
     background-image: linear-gradient(135deg,${t.sectionGradFrom},${t.sectionGradTo}) !important;
     background-color: ${t.isDark ? t.dropBg : "#ffffff"} !important;
     border-bottom-color:${t.cardBorder} !important;
+  }
+  .modal-footer {
+    background-color: ${t.isDark ? t.dropBg : "#ffffff"} !important;
+    border-top-color:${t.cardBorder} !important;
   }
   .modal-bg .text-emerald-200 { color:${t.textPrimary} !important; }
   .modal-bg .text-emerald-500\\/50 { color:${t.textMuted} !important; }
