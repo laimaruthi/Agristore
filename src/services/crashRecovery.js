@@ -158,6 +158,14 @@ export async function createBackup(type = 'manual') {
         purchases: await localDb.getAll('purchases'),
         users: await localDb.getAll('users'),
         settings: await localDb.getAll('settings'),
+        // `settings` above is a different, currently-empty table. The store's
+        // own details — name, GSTIN, pesticide/fertiliser licence numbers,
+        // theme, dashboard layout, role access — live in `store_settings`,
+        // and were missing from this snapshot entirely. Those numbers print on
+        // every invoice, so recovering the ledger without them leaves the
+        // documents wrong. It is a single row, so it costs nothing against the
+        // localStorage quota this backup has to fit inside.
+        store_settings: await localDb.getAll('store_settings'),
       }
     };
     
@@ -265,28 +273,39 @@ export async function restoreFromBackup(backupKey) {
     
     // Clear existing data and restore
     if (backup.data.items?.length > 0) {
-      await localDb.clear('items');
-      await localDb.putAll('items', backup.data.items);
+      // replaceAll, not clear-then-putAll: the two-step form commits the
+      // delete on its own, so a failure part-way leaves the table empty.
+      await localDb.replaceAll('items', backup.data.items);
     }
     
     if (backup.data.customers?.length > 0) {
-      await localDb.clear('customers');
-      await localDb.putAll('customers', backup.data.customers);
+      // replaceAll, not clear-then-putAll: the two-step form commits the
+      // delete on its own, so a failure part-way leaves the table empty.
+      await localDb.replaceAll('customers', backup.data.customers);
     }
     
     if (backup.data.invoices?.length > 0) {
-      await localDb.clear('invoices');
-      await localDb.putAll('invoices', backup.data.invoices);
+      // replaceAll, not clear-then-putAll: the two-step form commits the
+      // delete on its own, so a failure part-way leaves the table empty.
+      await localDb.replaceAll('invoices', backup.data.invoices);
     }
     
     if (backup.data.purchases?.length > 0) {
-      await localDb.clear('purchases');
-      await localDb.putAll('purchases', backup.data.purchases);
+      // replaceAll, not clear-then-putAll: the two-step form commits the
+      // delete on its own, so a failure part-way leaves the table empty.
+      await localDb.replaceAll('purchases', backup.data.purchases);
     }
     
     if (backup.data.settings?.length > 0) {
-      await localDb.clear('settings');
-      await localDb.putAll('settings', backup.data.settings);
+      // replaceAll, not clear-then-putAll: the two-step form commits the
+      // delete on its own, so a failure part-way leaves the table empty.
+      await localDb.replaceAll('settings', backup.data.settings);
+    }
+
+    // Older snapshots predate this field; `?.length > 0` skips them rather
+    // than wiping the live store details with an absent value.
+    if (backup.data.store_settings?.length > 0) {
+      await localDb.replaceAll('store_settings', backup.data.store_settings);
     }
     
     // Don't restore users to avoid login issues
@@ -355,30 +374,17 @@ export async function importFromFile(file) {
         
         const localDb = await getDatabase();
         
-        // Import data
-        if (backup.data.items?.length > 0) {
-          await localDb.clear('items');
-          await localDb.putAll('items', backup.data.items);
-        }
-        
-        if (backup.data.customers?.length > 0) {
-          await localDb.clear('customers');
-          await localDb.putAll('customers', backup.data.customers);
-        }
-        
-        if (backup.data.invoices?.length > 0) {
-          await localDb.clear('invoices');
-          await localDb.putAll('invoices', backup.data.invoices);
-        }
-        
-        if (backup.data.purchases?.length > 0) {
-          await localDb.clear('purchases');
-          await localDb.putAll('putAll', backup.data.purchases);
-        }
-        
-        if (backup.data.settings?.length > 0) {
-          await localDb.clear('settings');
-          await localDb.putAll('settings', backup.data.settings);
+        // Import data.
+        //
+        // One atomic swap per table. The previous clear()-then-putAll() pair
+        // committed the delete on its own, so a failure between them emptied
+        // the table for good — and the purchases branch passed 'putAll' as the
+        // TABLE NAME, so importing a file cleared every purchase and wrote
+        // them to a table that does not exist. The loop makes that class of
+        // copy-paste mistake impossible: the name is written once.
+        for (const table of ['items', 'customers', 'invoices', 'purchases', 'settings', 'store_settings']) {
+          const rows = backup.data[table];
+          if (rows?.length > 0) await localDb.replaceAll(table, rows);
         }
         
         console.log('✅ Data imported from file');

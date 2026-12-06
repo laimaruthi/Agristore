@@ -2,6 +2,7 @@
 // Shared UI components used across all pages
 
 import React, { useState, useEffect, useRef, useMemo, createContext, useContext, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { fmtCurrency, fmtDate, fmtDateTime, nowTimestamp, normalizeGstin, isValidGstin, hasGstin } from '../utils/helpers';
 
 // ── Badge Component ───────────────────────────────────────────────────────────
@@ -20,15 +21,36 @@ export function Modal({ title, onClose, children, wide, extraWide }) {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  return (
+  // ── Rendered through a portal, into <body> ──────────────────────────────────
+  // Not a nicety. `position: fixed` is only relative to the VIEWPORT while no
+  // ancestor establishes a containing block — and transform, filter,
+  // backdrop-filter, perspective and will-change all do. The app's own page
+  // transition put a transform on the wrapper around every page, and that
+  // alone was enough to re-anchor every dialog in the app to that wrapper:
+  // the bulk-add grid ended up 735px tall at y=131 in a 799px window, with its
+  // bottom — Save button included — cut off.
+  //
+  // Fixing the one transform fixes today's bug. Portalling out of the page
+  // entirely fixes the whole class of it: a dialog in <body> cannot be
+  // re-anchored by anything a page does to its own subtree, whatever gets
+  // added later.
+  return createPortal(
     <div 
-      className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4" 
+      className="modal-scrim fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4" 
       style={{ backdropFilter: "blur(4px)" }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
     >
-      <div className={`modal-bg rounded-2xl shadow-2xl w-full ${extraWide ? "max-w-4xl" : wide ? "max-w-2xl" : "max-w-lg"} max-h-[92vh] overflow-y-auto`} style={{ border:"1px solid" }}>
+      {/* Every add/edit dialog in the app is this component, so the entrance
+          is written once here rather than seven times. The panel scales up
+          from the centre while the scrim fades, which is what makes it read
+          as opening rather than as appearing.
+
+          Enter only, no exit: an exit animation means keeping the dialog
+          mounted after it has been dismissed, and a dialog that lingers after
+          you close it is worse than one that simply goes. */}
+      <div className={`modal-panel modal-bg rounded-2xl shadow-2xl w-full ${extraWide ? "max-w-4xl" : wide ? "max-w-2xl" : "max-w-lg"} max-h-[92vh] overflow-y-auto`} style={{ border:"1px solid" }}>
         <div className="modal-header flex items-center justify-between p-5" style={{ borderRadius:"16px 16px 0 0" }}>
           <h2 id="modal-title" className="text-base font-semibold text-emerald-200">{title}</h2>
           <button 
@@ -41,34 +63,65 @@ export function Modal({ title, onClose, children, wide, extraWide }) {
         </div>
         <div className="p-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
 // ── Input Component ───────────────────────────────────────────────────────────
-export function Input({ label, error, hint, id, ...props }) {
+// `className` is pulled out of props rather than left in the spread: the spread
+// is applied AFTER the base className below, so a caller passing one used to
+// replace the field's entire styling instead of adding to it. Merged, a caller
+// can reserve room for an adornment (the login page's reveal button) without
+// losing the border, padding and focus ring.
+// `size` is a real prop rather than something a caller patches on through
+// `className`. Tailwind emits `text-base` BEFORE `text-sm`, so a passed-in
+// `text-base` loses the cascade to the default and silently does nothing —
+// class-order overrides are a trap here, and this is the honest way to offer
+// a bigger field.
+const INPUT_SIZES = {
+  md: { field: "px-3 py-2.5 text-sm rounded-xl", label: "text-xs mb-1", pad: "pr-11" },
+  lg: { field: "px-4 py-3.5 text-base rounded-xl", label: "text-sm mb-1.5", pad: "pr-12" },
+};
+
+export function Input({ label, error, hint, id, className = "", adornment, size = "md", ...props }) {
   const inputId = id || `input-${label?.replace(/\s+/g, '-').toLowerCase()}`;
+  const sz = INPUT_SIZES[size] || INPUT_SIZES.md;
   return (
     <div>
       {label && (
         <label 
           htmlFor={inputId}
-          className="block text-xs font-semibold text-emerald-400/70 uppercase tracking-wide mb-1"
+          className={`block ${sz.label} font-semibold text-emerald-400/70 uppercase tracking-wide`}
         >
           {label}
         </label>
       )}
-      <input 
-        id={inputId}
-        className={`w-full border rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 transition-all text-emerald-100 placeholder:text-emerald-600/40 ${
-          error 
-            ? "border-red-700/40 focus:ring-red-500/30 bg-red-900/20" 
-            : "border-emerald-700/30 focus:ring-emerald-500/30 focus:border-emerald-500/50 bg-emerald-900/30"
-        }`}
-        aria-invalid={!!error}
-        aria-describedby={error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined}
-        {...props} 
-      />
+      {/* The adornment is positioned against the INPUT, not against the field
+          group. The login page used to place its reveal button on the group
+          with a hardcoded top-[30px] to clear the label — which left it
+          sitting low, and drifted further the moment anything changed the
+          label's height. The A-/A+ control changes exactly that: the label is
+          in rem and the offset was in px, so at 140% text the icon fell well
+          below the field. Centred on the input, it is right at every size. */}
+      <div className="relative">
+        <input 
+          id={inputId}
+          className={`w-full border ${sz.field} focus:outline-none focus:ring-2 transition-all text-emerald-100 placeholder:text-emerald-600/40 ${
+            error 
+              ? "border-red-700/40 focus:ring-red-500/30 bg-red-900/20" 
+              : "border-emerald-700/30 focus:ring-emerald-500/30 focus:border-emerald-500/50 bg-emerald-900/30"
+          } ${className}`}
+          aria-invalid={!!error}
+          aria-describedby={error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined}
+          {...props} 
+        />
+        {adornment && (
+          <span className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center">
+            {adornment}
+          </span>
+        )}
+      </div>
       {error && <p id={`${inputId}-error`} className="text-xs text-red-400 mt-1" role="alert">{error}</p>}
       {hint && !error && <p id={`${inputId}-hint`} className="text-xs text-emerald-500/50 mt-1">{hint}</p>}
     </div>
@@ -148,24 +201,42 @@ export function ToastProvider({ children }) {
       {children}
       {/* Toast Container */}
       <div className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 max-w-sm" role="region" aria-label="Notifications">
+        {/* The surface is .t-toast (see buildCSS): an opaque theme panel with a
+            coloured left edge. These were bg-emerald-900/90 and friends, which
+            on the light themes rendered as a 9% wash the text vanished into. */}
         {toasts.map((toast) => (
           <div
             key={toast.id}
             role="alert"
             aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
-            className={`flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg border backdrop-blur-sm animate-slide-in ${
+            className={`flex items-center gap-3 px-4 py-3 rounded-xl animate-slide-in t-toast ${
               toast.type === "success"
-                ? "bg-emerald-900/90 border-emerald-700/50 text-emerald-100"
+                ? "t-toast-success"
                 : toast.type === "error"
-                ? "bg-red-900/90 border-red-700/50 text-red-100"
+                ? "t-toast-error"
                 : toast.type === "warning"
-                ? "bg-amber-900/90 border-amber-700/50 text-amber-100"
-                : "bg-blue-900/90 border-blue-700/50 text-blue-100"
+                ? "t-toast-warning"
+                : "t-toast-info"
             }`}
           >
-            <span className="text-lg" aria-hidden="true">
-              {toast.type === "success" ? "✓" : toast.type === "error" ? "✕" : toast.type === "warning" ? "⚠️" : "ℹ️"}
-            </span>
+            {/* Success draws its tick rather than printing a ✓.
+                Everything in the app that succeeds WITHOUT being a money
+                transaction lands here — an item added, a customer added,
+                stock adjusted, twenty rows imported — so putting the drawn
+                mark in the toast gives all of them the same confirmation
+                without a single call site changing, and without the
+                full-screen overlay that would make a run of twenty adds take
+                forty seconds of standing still. */}
+            {toast.type === "success" ? (
+              <svg className="t-toast-icon toast-tick" viewBox="0 0 24 24" aria-hidden="true">
+                <circle className="toast-tick-ring" cx="12" cy="12" r="10" />
+                <path className="toast-tick-mark" d="M7 12.5 L10.5 16 L17 9" />
+              </svg>
+            ) : (
+              <span className="text-lg t-toast-icon" aria-hidden="true">
+                {toast.type === "error" ? "✕" : toast.type === "warning" ? "⚠️" : "ℹ️"}
+              </span>
+            )}
             <span className="text-sm font-medium">{toast.message}</span>
           </div>
         ))}

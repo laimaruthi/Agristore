@@ -105,23 +105,23 @@ export function AccessibleModal({
       <div
         ref={modalRef}
         {...getModalA11yProps({ titleId, descriptionId, isOpen })}
-        className={`w-full ${sizeClasses[size]} bg-slate-800 rounded-2xl shadow-2xl border border-white/10 ${className}`}
+        className={`w-full ${sizeClasses[size]} modal-bg rounded-2xl shadow-2xl border t-border ${className}`}
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-white/10">
+        <div className="flex items-center justify-between p-6 border-b t-border">
           <div>
-            <h2 id={titleId} className="text-xl font-bold text-white">
+            <h2 id={titleId} className="text-xl font-bold t-primary">
               {title}
             </h2>
             {description && (
-              <p id={descriptionId} className="text-sm text-white/60 mt-1">
+              <p id={descriptionId} className="text-sm t-muted mt-1">
                 {description}
               </p>
             )}
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-lg text-white/60 hover:text-white hover:bg-white/10 transition-colors"
+            className="p-2 rounded-lg t-muted hover:opacity-100 opacity-70 transition-colors"
             aria-label="Close dialog"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -183,12 +183,12 @@ export function AccessibleAlert({
           {title && (
             <h3 className={`font-bold ${style.titleColor}`}>{title}</h3>
           )}
-          <p className="text-white/80 text-sm">{message}</p>
+          <p className="t-secondary text-sm">{message}</p>
         </div>
         {onDismiss && (
           <button
             onClick={onDismiss}
-            className="p-1 rounded hover:bg-white/10 text-white/60 hover:text-white"
+            className="p-1 rounded t-muted opacity-70 hover:opacity-100"
             aria-label="Dismiss notification"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -233,9 +233,9 @@ export function AccessibleProgress({
     <div className={className}>
       {(label || showValue) && (
         <div className="flex justify-between items-center mb-1">
-          {label && <span className="text-sm text-white/70">{label}</span>}
+          {label && <span className="text-sm t-secondary">{label}</span>}
           {showValue && !isIndeterminate && (
-            <span className="text-sm text-white/70">{percentage}%</span>
+            <span className="text-sm t-secondary">{percentage}%</span>
           )}
         </div>
       )}
@@ -246,7 +246,7 @@ export function AccessibleProgress({
           max,
           indeterminate: isIndeterminate,
         })}
-        className={`w-full ${sizeClasses[size]} bg-white/10 rounded-full overflow-hidden`}
+        className={`w-full ${sizeClasses[size]} t-input-bg rounded-full overflow-hidden`}
       >
         <div
           className={`h-full ${colorClasses[color]} transition-all duration-300 ${
@@ -278,11 +278,11 @@ export function AccessibleTooltip({ children, content, position = 'top' }) {
       <div
         id={tooltipId}
         role="tooltip"
-        className={`absolute ${positionClasses[position]} px-3 py-1.5 text-sm bg-slate-700 text-white rounded-lg shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 whitespace-nowrap z-50`}
+        className={`absolute ${positionClasses[position]} px-3 py-1.5 text-sm modal-bg border t-border t-primary rounded-lg shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 whitespace-nowrap z-50`}
       >
         {content}
         <div
-          className={`absolute w-2 h-2 bg-slate-700 transform rotate-45 ${
+          className={`absolute w-2 h-2 bg-[var(--t-surface-solid)] border t-border transform rotate-45 ${
             position === 'top' ? 'top-full left-1/2 -translate-x-1/2 -mt-1' :
             position === 'bottom' ? 'bottom-full left-1/2 -translate-x-1/2 -mb-1' :
             position === 'left' ? 'left-full top-1/2 -translate-y-1/2 -ml-1' :
@@ -332,10 +332,10 @@ export function IconButton({
   className = '',
 }) {
   const variants = {
-    default: 'bg-white/10 hover:bg-white/20 text-white',
+    default: 'border t-border t-secondary hover:opacity-80',
     primary: 'bg-emerald-600 hover:bg-emerald-500 text-white',
     danger: 'bg-red-600 hover:bg-red-500 text-white',
-    ghost: 'hover:bg-white/10 text-white/70 hover:text-white',
+    ghost: 't-secondary opacity-80 hover:opacity-100',
   };
 
   const sizes = {
@@ -372,15 +372,15 @@ export function AccessibleCard({
   const HeadingTag = `h${headingLevel}`;
 
   return (
-    <article className={`rounded-2xl border border-white/10 bg-white/5 ${className}`}>
+    <article className={`rounded-2xl card ${className}`}>
       {(title || actions) && (
-        <header className="flex items-center justify-between p-4 border-b border-white/10">
+        <header className="flex items-center justify-between p-4 border-b t-border">
           <div>
             {title && (
-              <HeadingTag className="font-bold text-white">{title}</HeadingTag>
+              <HeadingTag className="font-bold t-primary">{title}</HeadingTag>
             )}
             {subtitle && (
-              <p className="text-sm text-white/60">{subtitle}</p>
+              <p className="text-sm t-muted">{subtitle}</p>
             )}
           </div>
           {actions && <div className="flex gap-2">{actions}</div>}
@@ -412,7 +412,7 @@ export function AccessibleTable({
               <th
                 key={index}
                 scope="col"
-                className="px-4 py-3 text-left text-xs font-semibold text-white/60 uppercase tracking-wider"
+                className="px-4 py-3 text-left text-xs font-semibold t-muted uppercase tracking-wider"
               >
                 {header}
               </th>

@@ -548,6 +548,37 @@ function putAll(tableName, dataArray) {
   }
 }
 
+// Replace a table's entire contents in ONE transaction.
+//
+// The renderer used to do this as two separate IPC calls — clear(), then
+// putAll(). clear() is a bare `DELETE FROM`, so it committed on its own the
+// moment it ran; putAll() then rolled back only its own inserts if anything
+// went wrong. The window between them left the table EMPTY ON DISK, and a
+// failure there — one record SQLite cannot bind, a full disk, the app being
+// closed — left it that way permanently.
+//
+// Every save in the app goes through this path, so that window was open on
+// every customer, item, invoice and purchase write. Wrapping the delete and
+// the inserts in a single transaction means a failure rolls back BOTH and the
+// previous contents survive.
+function replaceAll(tableName, dataArray) {
+  ASSERT_TABLE(tableName);
+  const records = Array.isArray(dataArray) ? dataArray : [];
+  try {
+    const swap = db.transaction((rows) => {
+      db.prepare(`DELETE FROM ${tableName}`).run();
+      for (const row of rows) put(tableName, row);
+    });
+    swap(records);
+    return true;
+  } catch (error) {
+    // Rethrow so the caller knows the write did NOT happen. The table still
+    // holds what it held before.
+    console.error(`Error in replaceAll(${tableName}):`, error);
+    throw error;
+  }
+}
+
 // Clear all records from a table
 function clear(tableName) {
   try {
@@ -638,20 +669,16 @@ function importAllData(data) {
     for (const [tableName, records] of Object.entries(data.stores)) {
       if (!Array.isArray(records)) continue;
       
-      try {
-        // Clear existing data
-        clear(tableName);
-        
-        // Import new data
-        if (records.length > 0) {
-          putAll(tableName, records);
-        }
-        
-        results.imported[tableName] = records.length;
-      } catch (err) {
-        results.errors.push({ store: tableName, error: err.message });
-        results.success = false;
+      // No inner try/catch. Swallowing an error here DEFEATED the surrounding
+      // transaction: better-sqlite3 only rolls back if the transaction
+      // function throws, so a failed table import used to commit with that
+      // table cleared and not repopulated — the exact wipe the transaction
+      // was there to prevent. Letting it propagate rolls back every table.
+      clear(tableName);
+      if (records.length > 0) {
+        putAll(tableName, records);
       }
+      results.imported[tableName] = records.length;
     }
   });
   
@@ -826,6 +853,7 @@ module.exports = {
   put,
   delete: deleteRecord,
   putAll,
+  replaceAll,
   clear,
   exportAllData,
   importAllData,

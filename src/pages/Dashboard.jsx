@@ -7,6 +7,7 @@ import { can, canViewPage } from '../utils/permissions';
 import GstPeriodFilter from '../components/GstPeriodFilter';
 import { useGstPeriod } from '../hooks/useGstPeriod';
 import { ExpiringBatchesPanel } from '../components/BatchComponents';
+import CountUp from '../components/CountUp';
 import { 
   gstSummary,
   b2bSalesRows,
@@ -18,6 +19,45 @@ import {
   isOverdue,
   num, lineBase, invoiceCOGS
 } from '../utils/helpers';
+
+// Leaderboard rank chip. Gold/silver/bronze are the meaning of the chip, so
+// surface and ink are declared together in one `.rank-*` class (see buildCSS)
+// rather than as a Tailwind pair. The pair this replaced was
+// `bg-gray-300 text-gray-700`, and the theme bridge repainted only the ink —
+// leaving the silver "2" at 1.9:1 on its own pale chip. Fourth place and down
+// is ordinary themed text, so it stays on the theme tokens.
+/**
+ * One KPI tile.
+ *
+ * Extracted from the .map() it used to be written inline in, because the
+ * count-up is a hook and a hook cannot be called from inside a loop body. The
+ * tile rises in on a stagger and its figure rolls up to the real number.
+ */
+function KpiTile({ tile, index, onOpen }) {
+  return (
+    <button
+      className="card p-4 cursor-pointer hover:scale-105 hover:shadow-lg transition-all duration-200
+                 flex flex-col items-center text-center anim-rise kpi-tile"
+      style={{ animationDelay: `${index * 70}ms` }}
+      onClick={onOpen}
+      aria-label={`${tile.l}: ${tile.v}. Click to view details.`}
+    >
+      <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white mb-3 shadow-md bg-gradient-to-br ${tile.g} kpi-icon icon-tile`} aria-hidden="true">{tile.i}</div>
+      {/* The live figure is announced from the button's aria-label above, so
+          the rolling digits are hidden from assistive tech — otherwise every
+          intermediate value would be read out. tabular-nums stops the tile
+          jittering as the digits change width. */}
+      <CountUp value={tile.v} className="text-2xl font-bold text-emerald-100 tabular" aria-hidden="true" />
+      <div className="text-xs text-emerald-500/50 mt-0.5 font-medium">{tile.l}</div>
+    </button>
+  );
+}
+
+const RANK_CHIP = (i) =>
+  i === 0 ? 'rank-medal rank-gold'
+  : i === 1 ? 'rank-medal rank-silver'
+  : i === 2 ? 'rank-medal rank-bronze'
+  : 'bg-emerald-900/40 text-emerald-400';
 
 export function Dashboard({
   user,
@@ -286,21 +326,16 @@ export function Dashboard({
           no tile that leads nowhere. Column count follows the tile count so
           a filtered row doesn't leave a gap. */}
       <div className={`grid gap-4 ${KPI_COLS[Math.min(kpiTiles.length, 6)] || "grid-cols-6"}`}>
-        {kpiTiles.map((s) => (
-          <button 
-            key={s.l} 
-            className="card p-4 cursor-pointer hover:scale-105 hover:shadow-lg transition-all duration-200 flex flex-col items-center text-center"
-            onClick={() => {
-              if (s.filter) setItemsStockFilter(s.filter);
-              else setItemsStockFilter("all");
-              setPage(s.page);
+        {kpiTiles.map((t, i) => (
+          <KpiTile
+            key={t.l}
+            tile={t}
+            index={i}
+            onOpen={() => {
+              setItemsStockFilter(t.filter || "all");
+              setPage(t.page);
             }}
-            aria-label={`${s.l}: ${s.v}. Click to view details.`}
-          >
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white mb-3 shadow-md bg-gradient-to-br ${s.g}`} aria-hidden="true">{s.i}</div>
-            <div className="text-2xl font-bold text-emerald-100">{s.v}</div>
-            <div className="text-xs text-emerald-500/50 mt-0.5 font-medium">{s.l}</div>
-          </button>
+          />
         ))}
       </div>
 
@@ -370,22 +405,22 @@ export function Dashboard({
         </div>
         <div className="grid grid-cols-4 gap-4">
         <div className="card p-4 flex flex-col items-center text-center">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white mb-3 shadow-md bg-gradient-to-br from-emerald-400 to-emerald-600" aria-hidden="true">💰</div>
-          <div className="text-2xl font-bold text-emerald-100">{fmtCurrency(rev)}</div>
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white mb-3 shadow-md bg-gradient-to-br from-emerald-400 to-emerald-600 icon-tile" aria-hidden="true">💰</div>
+          <CountUp value={rev} format={fmtCurrency} className="text-2xl font-bold text-emerald-100" />
           <div className="text-xs text-emerald-500/50 mt-0.5 font-medium">Total Sales</div>
         </div>
         <div className="card p-4 flex flex-col items-center text-center">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white mb-3 shadow-md bg-gradient-to-br from-cyan-400 to-cyan-600" aria-hidden="true">🛒</div>
-          <div className="text-2xl font-bold text-cyan-400">{fmtCurrency(filteredPurTotal)}</div>
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white mb-3 shadow-md bg-gradient-to-br from-cyan-400 to-cyan-600 icon-tile" aria-hidden="true">🛒</div>
+          <CountUp value={filteredPurTotal} format={fmtCurrency} className="text-2xl font-bold text-cyan-400" />
           <div className="text-xs text-emerald-500/50 mt-0.5 font-medium">Total Purchases</div>
         </div>
         <div className="card p-4 flex flex-col items-center text-center">
-          <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white mb-3 shadow-md bg-gradient-to-br ${profit >= 0 ? "from-green-400 to-green-600" : "from-red-400 to-red-600"}`} aria-hidden="true">📊</div>
-          <div className={`text-2xl font-bold ${profit >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(Math.abs(profit))}</div>
+          <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white mb-3 shadow-md bg-gradient-to-br icon-tile ${profit >= 0 ? "from-green-400 to-green-600" : "from-red-400 to-red-600"}`} aria-hidden="true">📊</div>
+          <CountUp value={Math.abs(profit)} format={fmtCurrency} className={`text-2xl font-bold ${profit >= 0 ? "text-green-400" : "text-red-400"}`} />
           <div className="text-xs text-emerald-500/50 mt-0.5 font-medium">Sales − Purchases</div>
         </div>
         <div className="card p-4 flex flex-col items-center text-center">
-          <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white mb-3 shadow-md bg-gradient-to-br ${Number(profitMargin) >= 20 ? "from-green-400 to-green-600" : Number(profitMargin) >= 0 ? "from-amber-400 to-amber-600" : "from-red-400 to-red-600"}`} aria-hidden="true">%</div>
+          <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white mb-3 shadow-md bg-gradient-to-br icon-tile ${Number(profitMargin) >= 20 ? "from-green-400 to-green-600" : Number(profitMargin) >= 0 ? "from-amber-400 to-amber-600" : "from-red-400 to-red-600"}`} aria-hidden="true">%</div>
           <div className={`text-2xl font-bold ${Number(profitMargin) >= 20 ? "text-green-400" : Number(profitMargin) >= 0 ? "text-amber-400" : "text-red-400"}`}>{profitMargin}%</div>
           <div className="text-xs text-emerald-500/50 mt-0.5 font-medium">Margin (Sales basis)</div>
         </div>
@@ -557,10 +592,14 @@ export function Dashboard({
             return (
               <div key={i} className="flex flex-col items-center">
                 <div className="text-xs font-bold text-emerald-400 mb-1">{fmtCurrency(d.amount)}</div>
+                {/* The bar grows out of the axis on a stagger, left to right.
+                    scaleY from the bottom rather than an animated height: one
+                    is a compositor transform, the other is a layout change on
+                    every frame of seven bars at once. */}
                 <div className="w-full h-24 bg-emerald-900/30 rounded-lg flex items-end overflow-hidden">
                   <div 
-                    className={`w-full rounded-t-lg transition-all ${isToday ? "bg-gradient-to-t from-emerald-500 to-emerald-400" : "bg-gradient-to-t from-emerald-700 to-emerald-600"}`}
-                    style={{ height: `${Math.max(heightPercent, 5)}%` }}
+                    className={`w-full rounded-t-lg chart-bar ${isToday ? "bg-gradient-to-t from-emerald-500 to-emerald-400 chart-bar-now" : "bg-gradient-to-t from-emerald-700 to-emerald-600"}`}
+                    style={{ height: `${Math.max(heightPercent, 5)}%`, animationDelay: `${i * 80}ms` }}
                     aria-label={`${d.day}: ${fmtCurrency(d.amount)}`}
                   />
                 </div>
@@ -602,7 +641,7 @@ export function Dashboard({
                   </div>
                   <div className="w-full h-2 bg-emerald-900/40 rounded-full overflow-hidden" role="progressbar" aria-valuenow={paymentMethodStats.cash} aria-valuemax={paymentMethodStats.total}>
                     <div 
-                      className="h-full rounded-full transition-all duration-500" 
+                      className="h-full rounded-full transition-all duration-500 meter-fill" 
                       style={{ 
                         width: `${paymentMethodStats.total > 0 ? (paymentMethodStats.cash / paymentMethodStats.total) * 100 : 0}%`,
                         background: "linear-gradient(90deg,#059669,#10b981)"
@@ -625,7 +664,7 @@ export function Dashboard({
                   </div>
                   <div className="w-full h-2 bg-purple-900/40 rounded-full overflow-hidden" role="progressbar" aria-valuenow={paymentMethodStats.upi} aria-valuemax={paymentMethodStats.total}>
                     <div 
-                      className="h-full rounded-full transition-all duration-500" 
+                      className="h-full rounded-full transition-all duration-500 meter-fill" 
                       style={{ 
                         width: `${paymentMethodStats.total > 0 ? (paymentMethodStats.upi / paymentMethodStats.total) * 100 : 0}%`,
                         background: "linear-gradient(90deg,#9333ea,#a855f7)"
@@ -659,7 +698,7 @@ export function Dashboard({
                 const maxRev = topCustomers[0]?.revenue || 1;
                 return (
                   <div key={c.id} className="flex items-center gap-3">
-                    <span className={`w-6 h-6 flex items-center justify-center rounded-full text-xs font-bold flex-shrink-0 ${i === 0 ? "bg-amber-500 text-amber-900" : i === 1 ? "bg-gray-300 text-gray-700" : i === 2 ? "bg-amber-700 text-amber-100" : "bg-emerald-900/40 text-emerald-400"}`} aria-label={`Rank ${i + 1}`}>
+                    <span className={`w-6 h-6 flex items-center justify-center rounded-full text-xs font-bold flex-shrink-0 ${RANK_CHIP(i)}`} aria-label={`Rank ${i + 1}`}>
                       {i + 1}
                     </span>
                     <div className="flex-1 min-w-0">
@@ -668,7 +707,10 @@ export function Dashboard({
                         <span className="text-sm font-bold text-emerald-400 flex-shrink-0 ml-2">{fmtCurrency(c.revenue)}</span>
                       </div>
                       <div className="w-full h-1.5 bg-emerald-900/30 rounded-full overflow-hidden">
-                        <div className={`h-full rounded-full ${i === 0 ? "bg-amber-500" : i === 1 ? "bg-gray-400" : i === 2 ? "bg-amber-700" : "bg-purple-500"}`} style={{ width: `${(c.revenue / maxRev) * 100}%` }} />
+                        <div
+                          className={`h-full rounded-full meter-fill ${i === 0 ? "bg-amber-500" : i === 1 ? "bg-gray-400" : i === 2 ? "bg-amber-700" : "bg-purple-500"}`}
+                          style={{ width: `${(c.revenue / maxRev) * 100}%`, animationDelay: `${Math.min(i, 9) * 70}ms` }}
+                        />
                       </div>
                     </div>
                   </div>
@@ -707,7 +749,7 @@ export function Dashboard({
                   {topSellingItems.map((item, i) => (
                     <tr key={item.id} className="hover:bg-emerald-800/20">
                       <td className="px-3 py-2">
-                        <span className={`w-6 h-6 flex items-center justify-center rounded-full text-xs font-bold ${i === 0 ? "bg-amber-500 text-amber-900" : i === 1 ? "bg-gray-300 text-gray-700" : i === 2 ? "bg-amber-700 text-amber-100" : "bg-emerald-900/40 text-emerald-400"}`}>
+                        <span className={`w-6 h-6 flex items-center justify-center rounded-full text-xs font-bold ${RANK_CHIP(i)}`}>
                           {i + 1}
                         </span>
                       </td>

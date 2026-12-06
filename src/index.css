@@ -94,8 +94,11 @@ input, select, textarea, table, .tabular {
 }
 
 /* Everything else in the document stacks above the mark. */
-#invoice-print > *:not(.doc-watermark),
-#purchase-print > *:not(.doc-watermark) {
+/* .paid-stamp joins .doc-watermark in being excluded: both are marks UNDER
+   the document, and lifting them to z-index 1 with everything else would put
+   the stamp over the very figures it vouches for. */
+#invoice-print > *:not(.doc-watermark):not(.paid-stamp),
+#purchase-print > *:not(.doc-watermark):not(.paid-stamp) {
   position: relative;
   z-index: 1;
 }
@@ -155,3 +158,1441 @@ input[type="search"]::-webkit-search-decoration {
   background-clip: content-box;
 }
 .scroll-rows::-webkit-scrollbar-thumb:hover { background-clip: padding-box; }
+
+/* ── Motion vocabulary ────────────────────────────────────────────────────────
+   One set of entrance and state animations, shared by the boot screen, the
+   login card and the activation page, so the app moves the same way wherever
+   you meet it. They live here rather than in App.jsx's generated stylesheet
+   because the activation and boot screens render before any theme is known.
+
+   Every one of them is switched off by the prefers-reduced-motion block above,
+   which is why they all animate to their RESTING state and use `forwards`: with
+   the duration collapsed to 0.01ms the element simply appears, finished. An
+   animation that ended anywhere but at the resting state would leave content
+   invisible for anyone who has asked for less motion. */
+
+@keyframes t-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: none; }
+}
+/* Overshoots slightly on the way in — enough to feel physical on a logo, not
+   enough to be a bounce. */
+@keyframes t-pop {
+  0%   { opacity: 0; transform: scale(.72); }
+  60%  { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes t-spin { to { transform: rotate(360deg); } }
+@keyframes t-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.anim-rise {
+  opacity: 0;
+  animation: t-rise .42s cubic-bezier(.22,.9,.3,1) forwards;
+}
+.anim-pop {
+  opacity: 0;
+  animation: t-pop .5s cubic-bezier(.22,1.1,.36,1) forwards;
+}
+.anim-fade {
+  opacity: 0;
+  animation: t-fade .4s ease-out forwards;
+}
+
+/* Inline "working" spinner for buttons. currentColor, so it is the right
+   colour on a filled button and on a bare one without being told which. */
+.spinner-ring {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: t-spin .7s linear infinite;
+  vertical-align: -0.125em;
+}
+
+/* ── Password reveal ──────────────────────────────────────────────────────────
+   The open eye and the struck-through eye are stacked in one box and
+   cross-faded. The first attempt drew a single bar over one eye and animated
+   its length, which meant rotating it about its own end — and that swung the
+   bar up and clear of the glyph instead of across it. Two real icons have no
+   geometry to get wrong. */
+.pw-eye {
+  position: relative;
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+}
+
+.pw-icon {
+  position: absolute;
+  inset: 0;
+  transition: opacity .18s ease-out, transform .22s cubic-bezier(.3,.9,.3,1);
+}
+
+/* The outgoing glyph shrinks away rather than simply fading, so the press
+   reads as the control reacting. Both states are declared outright, so
+   reduced motion lands on the correct icon with no transition. */
+.pw-eye[data-shown="no"]  .pw-icon-open { opacity: 1; transform: none; }
+.pw-eye[data-shown="no"]  .pw-icon-shut { opacity: 0; transform: scale(.65); }
+.pw-eye[data-shown="yes"] .pw-icon-open { opacity: 0; transform: scale(.65); }
+.pw-eye[data-shown="yes"] .pw-icon-shut { opacity: 1; transform: none; }
+
+/* ── Ambient background washes ────────────────────────────────────────────────
+   Used behind the activation and boot screens. Built on the theme's accent
+   tokens so they follow the active theme; heavily blurred and very low opacity
+   so nothing laid over them loses contrast. Decoration only — the markup marks
+   them aria-hidden and pointer-events:none. */
+@keyframes t-drift-a {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50%      { transform: translate3d(6vw, 4vh, 0) scale(1.15); }
+}
+@keyframes t-drift-b {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1.1); }
+  50%      { transform: translate3d(-7vw, -5vh, 0) scale(1); }
+}
+
+.aurora-blob {
+  position: absolute;
+  display: block;
+  width: 38rem;
+  height: 38rem;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: .20;
+  will-change: transform;
+}
+.aurora-a {
+  top: -14rem;
+  left: -10rem;
+  background: var(--t-accent-from, #10b981);
+  animation: t-drift-a 18s ease-in-out infinite;
+}
+.aurora-b {
+  bottom: -16rem;
+  right: -12rem;
+  background: var(--t-accent-to, #6ee7b7);
+  animation: t-drift-b 24s ease-in-out infinite;
+}
+
+/* ── Drawn confirmation tick ──────────────────────────────────────────────────
+   The ring sweeps closed and the check draws itself after it, instead of a
+   static ✅ appearing. Both run once, forwards, so reduced-motion lands on the
+   finished mark rather than on a half-drawn one. */
+@keyframes t-tick-ring { to { stroke-dashoffset: 0; } }
+@keyframes t-tick-mark { to { stroke-dashoffset: 0; } }
+
+.tick-ring {
+  stroke-dasharray: 151;
+  stroke-dashoffset: 151;
+  animation: t-tick-ring .5s cubic-bezier(.65,0,.45,1) forwards;
+}
+.tick-mark {
+  stroke-dasharray: 36;
+  stroke-dashoffset: 36;
+  animation: t-tick-mark .3s cubic-bezier(.65,0,.45,1) .42s forwards;
+}
+
+/* ── Boot / connecting screen ─────────────────────────────────────────────────
+   Shares the mark and the colours with the inline splash in index.html, so the
+   handover from "window just opened" to "React has mounted" is invisible. */
+@keyframes t-orbit  { to { transform: rotate(360deg); } }
+@keyframes t-breathe {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.04); }
+}
+/* Dots rise and brighten in turn rather than all bouncing together. */
+@keyframes t-wave {
+  0%, 60%, 100% { transform: translateY(0);     opacity: .45; }
+  30%           { transform: translateY(-7px);  opacity: 1; }
+}
+/* The sliver runs the full track and off the end, so the bar reads as
+   "working" without claiming to know how far along it is. */
+@keyframes t-sweep {
+  0%   { transform: translateX(-110%); }
+  100% { transform: translateX(310%); }
+}
+
+.boot-orbit   { animation: t-orbit 1.6s linear infinite; }
+.boot-breathe { animation: t-pop .5s cubic-bezier(.22,1.1,.36,1) forwards,
+                           t-breathe 3s ease-in-out .5s infinite; }
+.boot-dot     { background: var(--t-accent-from, #10b981);
+                animation: t-wave 1.05s ease-in-out infinite; }
+.boot-sweep   { animation: t-sweep 1.3s cubic-bezier(.5,0,.5,1) infinite; }
+
+/* ── Farm scene ───────────────────────────────────────────────────────────────
+   Backdrop for the entry screens. See components/FarmScene.jsx for the three
+   rules it keeps (decoration only, themed not green, cheap to run).
+
+   Every colour below is a --t-* token with a fallback, so the scene follows
+   whichever of the fourteen themes is active. The fallbacks are the default
+   Forest Green values, for the brief moment on the activation screen before
+   the theme stylesheet has mounted.
+
+   All animation is transform/opacity only — both compositor properties, so
+   none of this triggers layout or paint on a frame. Nothing uses `forwards`:
+   the prefers-reduced-motion block above collapses the duration, and without
+   a forwards fill each element then simply rests at its base CSS position
+   rather than being parked wherever its last keyframe happened to leave it. */
+
+.farm-scene {
+  position: absolute;
+  /* Pinned to the top of the stage and exactly one viewport tall, rather than
+     stretched to `inset: 0`. The stage can now scroll, and a backdrop sized to
+     the full scroll height would put the horizon somewhere below the window
+     instead of along its bottom edge. */
+  inset: 0 0 auto 0;
+  height: 100vh;
+  min-height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ── Sun ── */
+.farm-sun {
+  position: absolute;
+  top: 8%;
+  right: 12%;
+  width: 22rem;
+  height: 22rem;
+  border-radius: 50%;
+  background: radial-gradient(circle,
+    var(--t-accent-to, #6ee7b7) 0%,
+    color-mix(in srgb, var(--t-accent-from, #34d399) 60%, transparent) 38%,
+    transparent 68%);
+  opacity: .16;
+  filter: blur(16px);
+  animation: farm-breathe 9s ease-in-out infinite;
+}
+
+/* ── Clouds ──
+   Soft horizontal smudges. Two stacked radial gradients read as a cloud far
+   more cheaply than a shape with a blur filter over it. */
+.farm-cloud {
+  position: absolute;
+  height: 6rem;
+  width: 18rem;
+  border-radius: 50%;
+  opacity: .07;
+  background:
+    radial-gradient(ellipse 55% 70% at 32% 60%, var(--t-text-primary, #d1fae5) 0%, transparent 70%),
+    radial-gradient(ellipse 45% 85% at 62% 45%, var(--t-text-primary, #d1fae5) 0%, transparent 70%);
+  filter: blur(6px);
+  will-change: transform;
+}
+.farm-cloud-a { top: 12%; left: 6%;  animation: farm-drift-a 64s linear infinite; }
+.farm-cloud-b { top: 26%; left: 44%; width: 24rem; height: 7rem; opacity: .05;
+                animation: farm-drift-b 86s linear infinite; }
+.farm-cloud-c { top: 6%;  left: 70%; width: 14rem; height: 5rem;
+                animation: farm-drift-a 72s linear infinite reverse; }
+
+/* ── Rolling fields ── */
+.farm-hills {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 46vh;
+  min-height: 15rem;
+}
+.farm-hill { fill: var(--t-accent-from, #34d399); }
+/* Kept this faint on purpose. The card can sit over the hills on a short
+   window, and the card is translucent — a stronger band here would show
+   through and move the contrast of the text on top of it. */
+.farm-hill-back  { opacity: .07; }
+.farm-hill-mid   { opacity: .10; }
+.farm-hill-front { opacity: .14; }
+
+/* ── Wheat ── */
+.farm-field {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  opacity: .30;
+}
+.farm-row {
+  flex: 1 1 0;
+  min-width: 15rem;
+  height: 14rem;
+  display: block;
+}
+
+.farm-stem, .farm-leaf, .farm-grain { fill: none; stroke: none; }
+.farm-stem {
+  stroke: var(--t-accent-from, #34d399);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.farm-leaf  { fill: var(--t-accent-from, #34d399); opacity: .75; }
+.farm-grain { fill: var(--t-accent-to, #6ee7b7); opacity: .9; }
+
+/* The sway pivots at the base of the stalk, which is the bottom of the
+   viewBox — anywhere else and the wheat slides along the ground instead of
+   bending in the wind. Each stalk gets its own angle and period from the
+   component, so the row moves as a field rather than in lockstep. */
+.farm-stalk {
+  transform-origin: 24px 160px;
+  animation-name: farm-sway;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  /* No will-change here on purpose. There are 48 of these, and the hint asks
+     the compositor to promote every one to its own layer — on the cheap
+     counter PC this app is built for, that costs far more than the plain
+     rotate it would be accelerating. The handful of full-bleed .farm-layer
+     elements below are worth promoting; forty-eight SVG groups are not. */
+}
+
+/* ── Seed motes ── */
+.farm-mote {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--t-accent-to, #6ee7b7);
+  opacity: .22;
+  /* Nine of them, same reasoning as the stalks. */
+}
+.farm-mote-1 { left:  8%; bottom: 18%; animation: farm-float-a 17s ease-in-out infinite; }
+.farm-mote-2 { left: 19%; bottom: 30%; animation: farm-float-b 23s ease-in-out infinite; animation-delay: -4s; }
+.farm-mote-3 { left: 31%; bottom: 12%; animation: farm-float-a 20s ease-in-out infinite; animation-delay: -9s; }
+.farm-mote-4 { left: 44%; bottom: 26%; animation: farm-float-b 26s ease-in-out infinite; animation-delay: -2s; }
+.farm-mote-5 { left: 57%; bottom: 15%; animation: farm-float-a 19s ease-in-out infinite; animation-delay: -12s; }
+.farm-mote-6 { left: 68%; bottom: 33%; animation: farm-float-b 24s ease-in-out infinite; animation-delay: -6s; }
+.farm-mote-7 { left: 79%; bottom: 20%; animation: farm-float-a 22s ease-in-out infinite; animation-delay: -15s; }
+.farm-mote-8 { left: 89%; bottom: 28%; animation: farm-float-b 21s ease-in-out infinite; animation-delay: -3s; }
+.farm-mote-9 { left: 63%; bottom: 44%; animation: farm-float-a 28s ease-in-out infinite; animation-delay: -18s; }
+
+@keyframes farm-sway {
+  0%, 100% { transform: rotate(calc(var(--farm-sway, 3deg) * -1)); }
+  50%      { transform: rotate(var(--farm-sway, 3deg)); }
+}
+@keyframes farm-breathe {
+  0%, 100% { transform: scale(1);    opacity: .16; }
+  50%      { transform: scale(1.07); opacity: .22; }
+}
+@keyframes farm-drift-a {
+  0%   { transform: translate3d(-14vw, 0, 0); }
+  100% { transform: translate3d(114vw, 0, 0); }
+}
+@keyframes farm-drift-b {
+  0%   { transform: translate3d(-50vw, 0, 0); }
+  100% { transform: translate3d(104vw, 0, 0); }
+}
+/* Motes rise, wander sideways and fade at the top of their arc, like chaff
+   coming off a field rather than bubbles going straight up. */
+@keyframes farm-float-a {
+  0%        { transform: translate3d(0, 0, 0);          opacity: 0; }
+  12%       {                                           opacity: .26; }
+  50%       { transform: translate3d(3.5vw, -22vh, 0);  opacity: .20; }
+  88%       {                                           opacity: .12; }
+  100%      { transform: translate3d(8vw, -46vh, 0);    opacity: 0; }
+}
+@keyframes farm-float-b {
+  0%        { transform: translate3d(0, 0, 0);          opacity: 0; }
+  14%       {                                           opacity: .22; }
+  50%       { transform: translate3d(-3vw, -26vh, 0);   opacity: .16; }
+  86%       {                                           opacity: .10; }
+  100%      { transform: translate3d(-7vw, -52vh, 0);   opacity: 0; }
+}
+
+
+/* ── Pointer-reactive scene ───────────────────────────────────────────────────
+   hooks/usePointerScene.js publishes four variables on .farm-scene:
+     --farm-mx / --farm-my   -1 .. 1, measured from the centre
+     --farm-px / --farm-py   pixels, measured from the top-left
+   and sets data-pointer="on". Everything here is keyed off that attribute, so
+   a touch device or a reduced-motion machine gets the still scene rather than
+   one frozen at whatever angle the pointer last happened to be.
+
+   The defaults below matter: without them every calc() reads an undefined
+   variable and collapses the whole rule, which would take the layer's position
+   with it. */
+.farm-stage {
+  --farm-mx: 0; --farm-my: 0; --farm-px: 50%; --farm-py: 50%;
+  /* `safe` matters here. A centred flex child that is TALLER than its
+     container overflows equally in both directions — and the overflow above
+     the top edge is unreachable, because you cannot scroll backwards past the
+     start of a scroll container. The card would be cut off at the top with no
+     way to get at it. `safe center` falls back to flex-start in exactly that
+     case, so the overflow all goes to the bottom where the scrollbar can
+     reach it.
+
+     Measured before this: at 800x520 the card ran 88px past the bottom and
+     the Sign In button was off-screen with the stage set to overflow:hidden.
+     The viewport is smaller than the window whenever DevTools is docked, so
+     this is not only a tiny-screen case. */
+  align-items: safe center;
+}
+
+.farm-layer {
+  position: absolute;
+  inset: 0;
+  /* Long and heavily eased: the scene should feel like it has weight and is
+     following the cursor, not like it is pinned to it. */
+  transition: transform .9s cubic-bezier(.16,.8,.24,1);
+  will-change: transform;
+}
+
+/* Depth. The sky barely moves and the field moves most — that difference IS
+   the parallax; matching amounts would just slide the whole picture. */
+.farm-stage[data-pointer="on"] .farm-layer-sky {
+  transform: translate3d(calc(var(--farm-mx) * 14px), calc(var(--farm-my) * 9px), 0);
+}
+.farm-stage[data-pointer="on"] .farm-layer-motes {
+  transform: translate3d(calc(var(--farm-mx) * -22px), calc(var(--farm-my) * -12px), 0);
+}
+.farm-stage[data-pointer="on"] .farm-layer-hills {
+  transform: translate3d(calc(var(--farm-mx) * -26px), 0, 0);
+}
+/* The field leans as well as shifts, which is what sells it as a gust rather
+   than a slide. Pivoting at the bottom keeps the stalks rooted. */
+.farm-stage[data-pointer="on"] .farm-layer-field {
+  transform:
+    translate3d(calc(var(--farm-mx) * -40px), 0, 0)
+    skewX(calc(var(--farm-mx) * -2.2deg));
+  transform-origin: bottom center;
+}
+
+/* ── Cursor light ──
+   A soft pool of the theme's accent that follows the pointer. Rendered as a
+   background gradient on a full-bleed element rather than as a moving box, so
+   it never gets its own layout. */
+.farm-glow {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity .5s ease-out;
+  background: radial-gradient(
+    22rem 22rem at var(--farm-px) var(--farm-py),
+    var(--t-accent-from, #34d399) 0%,
+    transparent 62%);
+}
+.farm-stage[data-pointer="on"] .farm-glow { opacity: .085; }
+
+/* ── Seed burst on click ──
+   Six seeds thrown out from the click point on fixed angles, then gone. The
+   node is created and removed by the hook; this is only its look. */
+.farm-burst {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  /* Above the card, so clicking a field still shows the burst. It cannot
+     intercept anything — pointer-events are off and it removes itself. */
+  z-index: 2;
+}
+.farm-burst i {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--t-accent-to, #6ee7b7);
+  /* rotate places the seed on its spoke, translate throws it outward: doing
+     both in one transform means one animated property per seed. */
+  animation: farm-seed .85s cubic-bezier(.2,.7,.3,1) forwards;
+}
+/* A ring that expands and fades under the seeds, so the click reads as an
+   impact rather than as six dots appearing. */
+.farm-burst::after {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--t-accent-from, #34d399);
+  animation: farm-impact .7s cubic-bezier(.2,.7,.3,1) forwards;
+}
+
+@keyframes farm-seed {
+  from { transform: rotate(var(--a)) translateX(0)    scale(1);   opacity: .75; }
+  to   { transform: rotate(var(--a)) translateX(46px) scale(.25); opacity: 0; }
+}
+@keyframes farm-impact {
+  from { transform: scale(.4); opacity: .55; }
+  to   { transform: scale(4);  opacity: 0; }
+}
+
+/* ── Card tilt ──
+   Wraps the entry card. The tilt is tiny on purpose: this sits under a form,
+   and text that is visibly rotated is harder to read and to click accurately.
+   The tilt lives on this wrapper, never on the card, because the card runs its
+   own `anim-rise` entrance on `transform` and an element has only one. */
+.farm-tilt {
+  position: relative;
+  z-index: 1;
+  /* Full width, and a centring flex box of its own. Without this the tilt
+     wrapper is an auto-width flex item, so the card's `w-full` resolves
+     against the wrapper's own shrink-to-fit width instead of the stage — and
+     a `max-w-md` card came out 330px wide instead of 448. */
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform .9s cubic-bezier(.16,.8,.24,1);
+}
+.farm-stage[data-pointer="on"] .farm-tilt {
+  transform:
+    perspective(1100px)
+    rotateY(calc(var(--farm-mx, 0) * 1.6deg))
+    rotateX(calc(var(--farm-my, 0) * -1.2deg));
+}
+
+/* ── Scene cast ───────────────────────────────────────────────────────────────
+   Birds, turbines, butterflies, falling leaves, sun rays and a fence. Same
+   three rules as the rest of the scene: theme tokens only, transform/opacity
+   only, and nothing that can be clicked or announced.
+
+   --farm-gust (0..1, published by usePointerScene from pointer SPEED rather
+   than position) is the thread running through them: a quick sweep of the
+   mouse makes the leaves hurry, the wheat bend harder and the gust streak
+   flash. It decays on its own, so the field settles when you stop. */
+
+/* ── Sun rays ── */
+.farm-rays {
+  position: absolute;
+  top: 8%;
+  right: 12%;
+  width: 22rem;
+  height: 22rem;
+  border-radius: 50%;
+  opacity: .07;
+  /* A conic gradient with hard stops is a wheel of rays for the cost of one
+     background — the alternative is a dozen rotated elements. */
+  background: conic-gradient(
+    from 0deg,
+    var(--t-accent-to, #6ee7b7) 0deg 6deg, transparent 6deg 30deg,
+    var(--t-accent-to, #6ee7b7) 30deg 36deg, transparent 36deg 60deg,
+    var(--t-accent-to, #6ee7b7) 60deg 66deg, transparent 66deg 90deg,
+    var(--t-accent-to, #6ee7b7) 90deg 96deg, transparent 96deg 120deg,
+    var(--t-accent-to, #6ee7b7) 120deg 126deg, transparent 126deg 150deg,
+    var(--t-accent-to, #6ee7b7) 150deg 156deg, transparent 156deg 180deg,
+    var(--t-accent-to, #6ee7b7) 180deg 186deg, transparent 186deg 210deg,
+    var(--t-accent-to, #6ee7b7) 210deg 216deg, transparent 216deg 240deg,
+    var(--t-accent-to, #6ee7b7) 240deg 246deg, transparent 246deg 270deg,
+    var(--t-accent-to, #6ee7b7) 270deg 276deg, transparent 276deg 300deg,
+    var(--t-accent-to, #6ee7b7) 300deg 306deg, transparent 306deg 330deg,
+    var(--t-accent-to, #6ee7b7) 330deg 336deg, transparent 336deg 360deg);
+  /* Faded to nothing at the rim so the rays do not end in a hard circle. */
+  mask-image: radial-gradient(circle, #000 20%, transparent 70%);
+  -webkit-mask-image: radial-gradient(circle, #000 20%, transparent 70%);
+  animation: farm-rays-turn 120s linear infinite;
+}
+@keyframes farm-rays-turn { to { transform: rotate(360deg); } }
+
+/* ── Birds ── */
+.farm-bird {
+  position: absolute;
+  width: 2.5rem;
+  height: 1.25rem;
+  overflow: visible;
+  opacity: .22;
+  animation-name: farm-fly;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.farm-wing {
+  fill: none;
+  stroke: var(--t-text-primary, #d1fae5);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  transform-origin: 20px 11px;
+  animation: farm-flap 0.62s ease-in-out infinite;
+}
+/* The far wing beats a touch behind the near one, which is what stops the
+   bird looking like a pair of scissors. */
+.farm-wing-r { animation-delay: .06s; }
+
+.farm-bird-1 { top: 16%; animation-duration: 38s; }
+.farm-bird-2 { top: 19%; animation-duration: 38s; animation-delay: -1.6s; transform: scale(.78); }
+.farm-bird-3 { top: 13.5%; animation-duration: 38s; animation-delay: -3s; transform: scale(.66); }
+.farm-bird-4 { top: 30%; animation-duration: 52s; animation-delay: -20s; transform: scale(.55); opacity: .15; }
+
+@keyframes farm-fly {
+  0%   { transform: translate3d(-10vw, 0, 0); }
+  50%  { transform: translate3d(50vw, -3vh, 0); }
+  100% { transform: translate3d(112vw, 1vh, 0); }
+}
+@keyframes farm-flap {
+  0%, 100% { transform: rotate(0deg)   scaleY(1); }
+  50%      { transform: rotate(0deg)   scaleY(.28); }
+}
+
+/* ── Wind turbines ── */
+.farm-turbine {
+  position: absolute;
+  bottom: 30%;
+  width: 4.5rem;
+  height: 8.5rem;
+  overflow: visible;
+  opacity: .16;
+}
+.farm-turbine-tower { fill: var(--t-text-primary, #d1fae5); }
+.farm-blade { fill: var(--t-text-primary, #d1fae5); }
+.farm-hub   { fill: var(--t-accent-to, #6ee7b7); }
+.farm-rotor {
+  transform-origin: 40px 40px;
+  animation: farm-spin-rotor 7s linear infinite;
+}
+/* A flick of the mouse speeds the rotors up. animation-duration cannot be
+   eased, so the gust adds an extra turn on top of the steady one instead —
+   which also means the blades never jump when the gust changes. */
+.farm-stage[data-pointer="on"] .farm-rotor {
+  transition: rotate .8s cubic-bezier(.16,.8,.24,1);
+  rotate: calc(var(--farm-gust, 0) * 90deg);
+}
+.farm-turbine-1 { left: 9%;  }
+.farm-turbine-2 { left: 21%; transform: scale(.72); bottom: 32%; opacity: .12; }
+.farm-turbine-3 { right: 16%; transform: scale(.86); bottom: 31%; opacity: .13; }
+.farm-turbine-2 .farm-rotor { animation-duration: 9.5s; }
+.farm-turbine-3 .farm-rotor { animation-duration: 6s; animation-direction: reverse; }
+@keyframes farm-spin-rotor { to { transform: rotate(360deg); } }
+
+/* ── Butterflies ──
+   These were 22px wide at 30% opacity, which on a dark field is invisible —
+   present in the DOM and absent from the page. Bigger, brighter, five of them,
+   and they drift towards the pointer. */
+.farm-butterfly {
+  position: absolute;
+  width: 2.4rem;
+  height: 2.2rem;
+  opacity: .5;
+  animation-name: farm-flutter;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+.farm-butterfly svg { width: 100%; height: 100%; overflow: visible; display: block; }
+
+.farm-bf-wing { fill: var(--t-accent-to, #6ee7b7); }
+/* The lower pair sits a shade darker, which is what gives the wing its fold
+   rather than reading as one flat blob. */
+.farm-bf-low  { fill: var(--t-accent-from, #34d399); opacity: .85; }
+.farm-bf-body { fill: var(--t-accent-from, #34d399); }
+.farm-bf-antenna {
+  fill: none;
+  stroke: var(--t-accent-from, #34d399);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+
+/* Beating the pair towards the body is the beat seen from above, and is one
+   animated property for all four wings. */
+.farm-bf-wings {
+  transform-origin: 20px 18px;
+  animation: farm-bf-beat .26s ease-in-out infinite;
+}
+@keyframes farm-bf-beat {
+  0%, 100% { transform: scaleX(1); }
+  50%      { transform: scaleX(.22); }
+}
+
+/* Each one gets its own size, path, pace and pull, so they never move as a
+   group. --bf-pull is how strongly this one is drawn to the pointer. */
+.farm-bf-1 { left: 18%; bottom: 30%; animation-duration: 29s; --bf-pull: 46px; }
+.farm-bf-2 { left: 68%; bottom: 22%; animation-duration: 36s; animation-delay: -11s;
+             scale: .82; --bf-pull: 30px; animation-name: farm-flutter-b; }
+.farm-bf-3 { left: 41%; bottom: 38%; animation-duration: 24s; animation-delay: -6s;
+             scale: .7;  --bf-pull: 62px; opacity: .42; }
+.farm-bf-4 { left: 83%; bottom: 44%; animation-duration: 33s; animation-delay: -19s;
+             scale: .6;  --bf-pull: 24px; opacity: .36; animation-name: farm-flutter-b; }
+.farm-bf-5 { left: 8%;  bottom: 48%; animation-duration: 27s; animation-delay: -3s;
+             scale: .52; --bf-pull: 70px; opacity: .32; }
+
+/* Two wandering paths rather than one, offset per butterfly by the delays
+   above. A butterfly that retraced an identical route would read as a sprite
+   on a rail. */
+@keyframes farm-flutter {
+  0%   { transform: translate3d(0, 0, 0) rotate(0deg); }
+  20%  { transform: translate3d(7vw, -7vh, 0) rotate(8deg); }
+  40%  { transform: translate3d(2vw, -14vh, 0) rotate(-6deg); }
+  60%  { transform: translate3d(12vw, -9vh, 0) rotate(10deg); }
+  80%  { transform: translate3d(5vw, -3vh, 0) rotate(-4deg); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+@keyframes farm-flutter-b {
+  0%   { transform: translate3d(0, 0, 0) rotate(0deg); }
+  25%  { transform: translate3d(-9vw, -5vh, 0) rotate(-9deg); }
+  45%  { transform: translate3d(-3vw, -16vh, 0) rotate(7deg); }
+  70%  { transform: translate3d(-13vw, -10vh, 0) rotate(-11deg); }
+  88%  { transform: translate3d(-4vw, -2vh, 0) rotate(5deg); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+
+/* ── Drawn to the pointer ──
+   `translate` is a property of its own, separate from `transform`, so this
+   composes with the flutter animation above instead of fighting it for the
+   single `transform` slot. That is the whole reason it is written this way.
+   The long easing means they drift after the cursor rather than snapping to
+   it, which is what makes them feel alive rather than dragged.
+   A gust scatters them: a flick of the mouse throws them off their line. */
+.farm-stage[data-pointer="on"] .farm-butterfly {
+  transition: translate 1.8s cubic-bezier(.16,.8,.24,1);
+  translate:
+    calc(var(--farm-mx) * var(--bf-pull, 40px) + var(--farm-gust, 0) * var(--bf-pull, 40px) * -0.6)
+    calc(var(--farm-my) * var(--bf-pull, 40px) * 0.7);
+}
+/* Wings beat harder when the air is moving. */
+.farm-stage[data-pointer="on"] .farm-bf-wings {
+  animation-duration: calc(.26s - var(--farm-gust, 0) * .1s);
+}
+
+/* ── Falling leaves ── */
+.farm-leaf-fall {
+  position: absolute;
+  width: 9px;
+  height: 13px;
+  background: var(--t-accent-from, #34d399);
+  /* A leaf is a circle pinched at two opposite corners. */
+  border-radius: 0 100% 0 100%;
+  opacity: .20;
+  animation-name: farm-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.farm-leaf-fall-1 { left: 12%; top: -4%; animation-duration: 15s; }
+.farm-leaf-fall-2 { left: 29%; top: -8%; animation-duration: 19s; animation-delay: -6s; }
+.farm-leaf-fall-3 { left: 48%; top: -5%; animation-duration: 17s; animation-delay: -11s; }
+.farm-leaf-fall-4 { left: 66%; top: -9%; animation-duration: 21s; animation-delay: -3s; }
+.farm-leaf-fall-5 { left: 81%; top: -4%; animation-duration: 16s; animation-delay: -14s; }
+.farm-leaf-fall-6 { left: 93%; top: -7%; animation-duration: 23s; animation-delay: -8s; }
+/* Falling leaves tumble sideways as they drop; the horizontal swing is what
+   separates a leaf from a dropped stone. */
+@keyframes farm-fall {
+  0%   { transform: translate3d(0, -10vh, 0) rotate(0deg);    opacity: 0; }
+  10%  {                                                      opacity: .22; }
+  35%  { transform: translate3d(5vw, 22vh, 0) rotate(190deg); }
+  65%  { transform: translate3d(-3vw, 50vh, 0) rotate(380deg); }
+  90%  {                                                      opacity: .12; }
+  100% { transform: translate3d(4vw, 78vh, 0) rotate(640deg); opacity: 0; }
+}
+/* A gust hurries them along — a little scale is all it takes to read as
+   "caught by the wind" without restarting the animation. */
+.farm-stage[data-pointer="on"] .farm-leaf-fall {
+  transition: transform .5s ease-out;
+  scale: calc(1 + var(--farm-gust, 0) * .4);
+}
+
+/* ── Fence ── */
+.farm-fence {
+  position: absolute;
+  left: -2%;
+  right: -2%;
+  bottom: 9rem;
+  width: 104%;
+  height: 3.5rem;
+  opacity: .13;
+}
+.farm-fence-rail, .farm-fence-post {
+  stroke: var(--t-text-primary, #d1fae5);
+  stroke-width: 3;
+  stroke-linecap: round;
+  fill: none;
+}
+
+/* ── Parallax bands for the new layers ── */
+.farm-scene .farm-layer-ridge { transition: transform .9s cubic-bezier(.16,.8,.24,1); }
+.farm-stage[data-pointer="on"] .farm-layer-ridge {
+  transform: translate3d(calc(var(--farm-mx) * -18px), 0, 0);
+}
+.farm-stage[data-pointer="on"] .farm-layer-fence {
+  transform: translate3d(calc(var(--farm-mx) * -32px), 0, 0);
+}
+
+/* ── Wheat parts around the cursor ──
+   Each row carries --row-pos, its own centre as -1..1 across the stage. The
+   bend is the SIGNED difference between the pointer and that position, so rows
+   left of the cursor lean left and rows right of it lean right: the field
+   parts around the pointer rather than all tipping the same way. Signed, and
+   not a distance, because CSS has no abs() in this Chromium — and the signed
+   version is the one that actually looks like wheat being pushed aside.
+   clamp() keeps a row at the far edge from folding over. */
+.farm-row {
+  transform-origin: bottom center;
+  transition: transform .7s cubic-bezier(.16,.8,.24,1);
+}
+.farm-stage[data-pointer="on"] .farm-row {
+  transform: skewX(clamp(-7deg,
+    calc((var(--farm-mx) - var(--row-pos, 0)) * (6deg + var(--farm-gust, 0) * 6deg)),
+    7deg));
+}
+
+/* The sprout that pushes up where you click, then withers. Shares the burst
+   node, so it is cleaned up by the same timer. */
+.farm-sprout {
+  position: absolute;
+  left: -7px;
+  bottom: 0;
+  width: 14px;
+  height: 22px;
+  /* Two leaves off a central stem, drawn as one mask so the sprout is a
+     single element rather than three. */
+  background: var(--t-accent-from, #34d399);
+  clip-path: polygon(
+    46% 100%, 46% 46%, 18% 30%, 6% 8%, 30% 16%, 46% 34%,
+    54% 34%, 70% 16%, 94% 8%, 82% 30%, 54% 46%, 54% 100%);
+  transform-origin: bottom center;
+  animation: farm-grow 1.1s cubic-bezier(.2,.8,.3,1) forwards;
+}
+@keyframes farm-grow {
+  0%   { transform: scale(0) rotate(-12deg);  opacity: 0; }
+  35%  { transform: scale(1.1) rotate(3deg);  opacity: .55; }
+  60%  { transform: scale(1) rotate(0deg);    opacity: .55; }
+  100% { transform: scale(1) rotate(0deg);    opacity: 0; }
+}
+
+/* ── Dashboard ────────────────────────────────────────────────────────────────
+   The tiles and the chart arrive rather than appear. Everything here animates
+   transform/opacity only, and all of it is switched off by the
+   prefers-reduced-motion block near the top of this file — which is why each
+   one finishes at its RESTING state, so a collapsed duration lands on the
+   finished layout and never on a half-grown bar. */
+
+/* KPI tile icon lifts slightly with its card on hover, so the tile reads as
+   one object rather than a card with a sticker on it. */
+/* ── Icon tiles ────────────────────────────────────────────────────────────────
+   A glyph sitting in a coloured square. The glyph needs a size of its own: it
+   otherwise inherits 16px body type, which leaves a 16px mark adrift in a 40px
+   tile — 40% of the box, and small enough that emoji detail turns to mush. It
+   reads as an icon that has been CUT OFF rather than one that was placed, which
+   is exactly how it was reported.
+
+   line-height:1 matters as much as the size. With the inherited 24px line box
+   the flex centring centres the LINE BOX, not the glyph; an emoji sits high in
+   its em box, so it lands above the optical centre of the square and the gap
+   below it looks like the bottom has been clipped.
+
+   Sized in rem, like the tile itself (w-10 = 2.5rem), so the ratio survives the
+   app's text-size control instead of drifting as the user scales type up. */
+.icon-tile    { font-size: 1.375rem; line-height: 1; }  /* 22px in a 40px tile */
+.icon-tile-sm { font-size: 1.125rem; line-height: 1; }  /* 18px in a 36px tile */
+
+.kpi-tile .kpi-icon { transition: transform .25s cubic-bezier(.2,.8,.3,1); }
+.kpi-tile:hover .kpi-icon { transform: translateY(-2px) scale(1.08) rotate(-4deg); }
+
+/* Chart bars grow out of the axis. scaleY rather than an animated height:
+   height is a layout property, and seven bars animating layout together is
+   seven reflows a frame. `backwards` holds them at zero through their stagger
+   delay — without it every bar flashes full height before its turn. */
+.chart-bar {
+  transform-origin: bottom center;
+  animation: chart-grow .72s cubic-bezier(.2,.85,.3,1) backwards;
+  transition: filter .2s ease-out;
+}
+.chart-bar:hover { filter: brightness(1.25); }
+/* Today's bar keeps a soft glow so it stays the one you look at first. */
+.chart-bar-now { box-shadow: 0 0 12px rgba(52,211,153,.35); }
+
+@keyframes chart-grow {
+  from { transform: scaleY(0); }
+  to   { transform: scaleY(1); }
+}
+
+/* ── Notification bell ────────────────────────────────────────────────────────
+   Rings only when the count GOES UP. Clearing an alert is good news and does
+   not need chasing. */
+.bell-glyph { display: inline-block; transform-origin: 50% 10%; }
+.bell-ring  { animation: bell-swing .85s cubic-bezier(.36,.07,.19,.97); }
+
+/* Decaying swing: three beats, each smaller, ending upright. A constant-
+   amplitude shake reads as an error state rather than as a bell. */
+@keyframes bell-swing {
+  0%, 100% { transform: rotate(0deg); }
+  10%  { transform: rotate(16deg); }
+  25%  { transform: rotate(-14deg); }
+  40%  { transform: rotate(10deg); }
+  55%  { transform: rotate(-7deg); }
+  70%  { transform: rotate(4deg); }
+  85%  { transform: rotate(-2deg); }
+}
+
+.bell-badge-pop { animation: bell-pop .5s cubic-bezier(.2,1.3,.4,1); }
+@keyframes bell-pop {
+  0%   { transform: scale(.3); }
+  55%  { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+
+/* The badge breathes while anything is outstanding. Scale only — the count
+   itself must stay perfectly readable, so nothing here touches its colour or
+   its position. */
+.bell-badge { animation: bell-breathe 2.4s ease-in-out infinite; }
+@keyframes bell-breathe {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.12); }
+}
+/* The pop on a RISE overrides the breathing while it plays — a new alert is
+   news, and it should not be competing with the idle state. */
+.bell-badge.bell-badge-pop { animation: bell-pop .5s cubic-bezier(.2,1.3,.4,1); }
+
+/* A halo leaving the badge on a loop. Rendered only while the count is above
+   zero, so a quiet bell is completely still. */
+.bell-halo {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid rgb(220, 38, 38);
+  pointer-events: none;
+  opacity: 0;
+  animation: bell-halo 2.4s cubic-bezier(.2,.7,.3,1) infinite;
+}
+@keyframes bell-halo {
+  0%   { transform: scale(.55); opacity: .55; }
+  55%  { transform: scale(1.75); opacity: 0; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+
+/* The expanding ring behind the badge, fired once on a rise. */
+.bell-pulse {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid rgb(220, 38, 38);
+  pointer-events: none;
+  animation: bell-pulse .85s cubic-bezier(.2,.7,.3,1) forwards;
+}
+@keyframes bell-pulse {
+  from { transform: scale(.5); opacity: .8; }
+  to   { transform: scale(2.1); opacity: 0; }
+}
+
+/* ── Dropdown panels ──
+   Header menus drop from their trigger rather than blinking into place.
+   transform-origin at the top-right is what ties the panel to the button it
+   came from. */
+.anim-drop {
+  transform-origin: top right;
+  animation: t-drop .17s cubic-bezier(.2,.9,.3,1);
+}
+@keyframes t-drop {
+  from { opacity: 0; transform: translateY(-6px) scale(.96); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ── Invoice created ──────────────────────────────────────────────────────────
+   The beat after an invoice is raised. See components/InvoiceSuccess.jsx for
+   why it is an overlay and not a dialog: it takes no focus and blocks nothing,
+   because the next sale is already being rung up. */
+.inv-done {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Never intercepts a click. Dismissal is handled by a window listener, so
+     the click that dismisses it also reaches whatever was under it. */
+  pointer-events: none;
+  background: color-mix(in srgb, var(--t-bg, #1a2e1a) 55%, transparent);
+  backdrop-filter: blur(3px);
+  animation: inv-fade .22s ease-out, inv-fade .3s ease-in 1.7s reverse forwards;
+}
+@keyframes inv-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.inv-done-card {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1.5rem 2rem;
+  border-radius: 20px;
+  background: var(--t-surface-solid);
+  border: 1px solid var(--t-card-border);
+  box-shadow: 0 24px 60px rgba(0,0,0,.35);
+  animation: inv-pop .5s cubic-bezier(.2,1.2,.35,1);
+}
+@keyframes inv-pop {
+  0%   { opacity: 0; transform: scale(.86) translateY(10px); }
+  60%  { opacity: 1; transform: scale(1.02) translateY(0); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+.inv-done-mark { width: 72px; height: 72px; flex-shrink: 0; overflow: visible; }
+.inv-done-disc { fill: color-mix(in srgb, var(--t-accent-green) 16%, transparent); }
+
+/* The tick is drawn rather than revealed. */
+.inv-done-tick {
+  fill: none;
+  stroke: var(--t-accent-green);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 44;
+  stroke-dashoffset: 44;
+  animation: inv-tick .42s cubic-bezier(.65,0,.45,1) .18s forwards;
+}
+@keyframes inv-tick { to { stroke-dashoffset: 0; } }
+
+/* Two rings leaving the mark, like a stamp coming down. */
+.inv-done-ripple {
+  fill: none;
+  stroke: var(--t-accent-green);
+  stroke-width: 2;
+  opacity: 0;
+  animation: inv-ripple .9s cubic-bezier(.2,.7,.3,1) .3s forwards;
+}
+.inv-done-ripple-2 { animation-delay: .46s; }
+@keyframes inv-ripple {
+  from { transform: scale(.7); opacity: .5; }
+  to   { transform: scale(1.5); opacity: 0; }
+}
+.inv-done-ripple { transform-origin: 32px 32px; }
+
+.inv-done-text { min-width: 0; }
+.inv-done-title { font-size: .8125rem; font-weight: 600; color: var(--t-text-muted); letter-spacing: .04em; text-transform: uppercase; }
+.inv-done-id { font-size: 1.5rem; font-weight: 700; color: var(--t-text-primary); line-height: 1.2; margin-top: .15rem; }
+.inv-done-sub { font-size: .875rem; color: var(--t-text-secondary); margin-top: .15rem; }
+.inv-done-amount { font-size: 1.05rem; font-weight: 700; color: var(--t-accent-green); margin-top: .35rem; }
+
+/* Staggered so the card lands, then the detail fills in. */
+.inv-done-text > * { opacity: 0; animation: t-rise .35s cubic-bezier(.22,.9,.3,1) forwards; }
+.inv-done-text > :nth-child(1) { animation-delay: .14s; }
+.inv-done-text > :nth-child(2) { animation-delay: .2s; }
+.inv-done-text > :nth-child(3) { animation-delay: .26s; }
+.inv-done-text > :nth-child(4) { animation-delay: .32s; }
+
+/* ── Toast tick ───────────────────────────────────────────────────────────────
+   The success toast draws its mark. This is the confirmation for everything
+   that is NOT a money transaction — item added, customer added, stock
+   adjusted, a bulk import — which is why it had to stay small and fast: those
+   actions come in runs, and anything longer than its own toast would start
+   costing real time. The full-screen version is reserved for the three events
+   that move money (see components/TransactionSuccess.jsx). */
+.toast-tick { width: 22px; height: 22px; flex-shrink: 0; }
+.toast-tick-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  opacity: .3;
+  transform-origin: center;
+  animation: toast-ring .4s cubic-bezier(.2,1.2,.4,1);
+}
+.toast-tick-mark {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 18;
+  stroke-dashoffset: 18;
+  animation: toast-draw .32s cubic-bezier(.65,0,.45,1) .1s forwards;
+}
+@keyframes toast-ring { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: .3; } }
+@keyframes toast-draw { to { stroke-dashoffset: 0; } }
+
+/* ── Report sections ──────────────────────────────────────────────────────────
+   Each arrives as you reach it (hooks/useReveal.js). The hook defaults to
+   "seen" whenever it cannot do its job — a reveal that fails closed hides
+   content, which is far worse than one that fails open. */
+.dash-section {
+  opacity: 0; transform: translateY(16px);
+  transition: opacity .5s ease-out, transform .55s cubic-bezier(.16,.8,.24,1);
+}
+.dash-section.is-in { opacity: 1; transform: none; }
+
+/* ── Page transition ──────────────────────────────────────────────────────────
+   App.jsx keys the wrapper on the current page, so this re-runs on every
+   navigation rather than only on first load. Short on purpose: it fires on
+   every sidebar click, and an entrance long enough to admire once is one you
+   wait through the tenth time. */
+.page-enter {
+  /* `backwards`, NOT `both`.
+     This matters far more than it looks. `both` keeps the last keyframe
+     applied after the animation ends, and that keyframe's `transform: none`
+     computes to the identity matrix `matrix(1,0,0,1,0,0)` — which is not
+     `none`, and which therefore makes this element a CONTAINING BLOCK for
+     every position:fixed descendant inside it.
+     The effect: every modal in the app stopped being positioned against the
+     viewport and started being positioned against this wrapper. The bulk-add
+     dialog measured 735px tall sitting at y=131 in a 799px window, so its
+     bottom 68px — including the Save button — was simply cut off, on every
+     page.
+     `backwards` applies the first keyframe before the animation starts and
+     then releases the property entirely, so the computed transform goes back
+     to a true `none` and fixed descendants see the viewport again. */
+  animation: page-in .22s cubic-bezier(.22,.9,.3,1) backwards;
+}
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ── Sidebar ──────────────────────────────────────────────────────────────────
+   The nav deals itself out once on mount. It does not unmount when you change
+   page, so it settles and then stays still — re-dealing on every click would
+   be noise rather than feedback. */
+.nav-item {
+  opacity: 0;
+  animation: nav-in .32s cubic-bezier(.22,.9,.3,1) forwards;
+}
+@keyframes nav-in {
+  from { opacity: 0; transform: translateX(-10px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* Hover and press are the per-click feedback instead. */
+.nav-icon { transition: transform .2s cubic-bezier(.2,.8,.3,1); }
+.nav-item:hover .nav-icon { transform: translateX(2px) scale(1.12); }
+.nav-item:active { transform: scale(.975); }
+
+/* The "you are here" marker grows into place when the page becomes active. */
+.nav-marker {
+  transform-origin: center;
+  animation: nav-marker-in .3s cubic-bezier(.2,1.3,.4,1);
+}
+@keyframes nav-marker-in {
+  from { transform: scaleY(0); opacity: 0; }
+  to   { transform: scaleY(1); opacity: 1; }
+}
+
+/* ── Dialogs ──────────────────────────────────────────────────────────────────
+   Written once here because every add/edit dialog in the app is the same
+   Modal component. */
+.modal-scrim { animation: t-fade .18s ease-out; }
+.modal-panel { animation: modal-in .26s cubic-bezier(.2,1.1,.35,1); }
+@keyframes modal-in {
+  from { opacity: 0; transform: scale(.94) translateY(12px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ── Table rows ───────────────────────────────────────────────────────────────
+   Every list in the app is a table inside a .card, so the stagger is done
+   here with nth-child rather than by threading an index through seven pages'
+   worth of JSX.
+
+   It only runs when a row is CREATED. React keeps the same DOM node when a
+   row merely re-renders, so typing in a search box does not re-deal the rows
+   that survived the filter — only the ones that are genuinely new animate,
+   which is exactly the behaviour you want.
+
+   Capped at twelve: past that the rows are below the fold, and a long table
+   would otherwise spend two seconds dealing itself out. */
+.card tbody tr {
+  animation: row-in .34s cubic-bezier(.22,.9,.3,1) backwards;
+}
+.card tbody tr:nth-child(1)  { animation-delay: 0ms; }
+.card tbody tr:nth-child(2)  { animation-delay: 26ms; }
+.card tbody tr:nth-child(3)  { animation-delay: 52ms; }
+.card tbody tr:nth-child(4)  { animation-delay: 78ms; }
+.card tbody tr:nth-child(5)  { animation-delay: 104ms; }
+.card tbody tr:nth-child(6)  { animation-delay: 130ms; }
+.card tbody tr:nth-child(7)  { animation-delay: 156ms; }
+.card tbody tr:nth-child(8)  { animation-delay: 182ms; }
+.card tbody tr:nth-child(9)  { animation-delay: 208ms; }
+.card tbody tr:nth-child(10) { animation-delay: 234ms; }
+.card tbody tr:nth-child(11) { animation-delay: 260ms; }
+.card tbody tr:nth-child(n+12) { animation-delay: 286ms; }
+
+@keyframes row-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* The printed invoice and purchase are documents, not lists. They must not
+   animate on screen, and must never animate on paper. */
+#invoice-print tbody tr,
+#purchase-print tbody tr { animation: none; }
+@media print {
+  .page-enter, .nav-item, .modal-panel, .card tbody tr { animation: none !important; opacity: 1 !important; transform: none !important; }
+}
+
+/* ── Notifications ────────────────────────────────────────────────────────────
+   The bell has three states and they are deliberately different in kind:
+   a hard swing when the count RISES, a slow nudge while anything is still
+   outstanding, and nothing at all when everything is fine. */
+
+/* The waiting state: continuous for as long as anything is outstanding.
+   An alert nobody has dealt with should carry on asking rather than announce
+   itself once and go quiet.
+   Continuous does not mean loud. The amplitude is small (6deg at its widest,
+   against 16deg for the swing that marks a NEW alert) and each cycle decays
+   to rest before the next, so it reads as something alive rather than as an
+   alarm you want to silence. */
+.bell-waiting { animation: bell-alive 2.4s ease-in-out infinite; }
+@keyframes bell-alive {
+  0%   { transform: rotate(0deg); }
+  10%  { transform: rotate(6deg); }
+  22%  { transform: rotate(-5deg); }
+  34%  { transform: rotate(3.5deg); }
+  46%  { transform: rotate(-2deg); }
+  58%  { transform: rotate(1deg); }
+  70%, 100% { transform: rotate(0deg); }
+}
+/* The hard swing wins while it runs — a rise is news, and it should not be
+   competing with the idle nudge. */
+.bell-glyph.bell-ring { animation: bell-swing .85s cubic-bezier(.36,.07,.19,.97); }
+
+/* Rows inside the panel. */
+.alert-row {
+  opacity: 0;
+  animation: alert-row-in .3s cubic-bezier(.22,.9,.3,1) forwards;
+}
+@keyframes alert-row-in {
+  from { opacity: 0; transform: translateX(-8px); }
+  to   { opacity: 1; transform: none; }
+}
+.alert-icon, .alert-count { transition: transform .18s cubic-bezier(.2,.8,.3,1); }
+.alert-row:hover .alert-icon  { transform: scale(1.2) rotate(-6deg); }
+.alert-row:hover .alert-count { transform: scale(1.12); }
+
+/* ── Meters ───────────────────────────────────────────────────────────────────
+   The horizontal bars on the dashboard — payment split, customer leaderboard.
+   They fill from the left rather than appearing at their final length, which
+   is what makes a share read as a share. scaleX, not width: width is a layout
+   property and these sit several to a panel. */
+.meter-fill {
+  transform-origin: left center;
+  animation: meter-grow .8s cubic-bezier(.2,.85,.3,1) backwards;
+}
+@keyframes meter-grow {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+
+/* The sticky bar at the top of Store Settings. A near-opaque theme surface:
+   content scrolls underneath it, so it cannot be translucent, and it must not
+   be the button gradient — see the note at its call site. */
+.settings-bar {
+  background-color: color-mix(in srgb, var(--t-surface-solid) 94%, transparent);
+}
+
+/* ── Printing and PDF export ──────────────────────────────────────────────────
+   Electron's printToPDF renders this page with backgrounds enabled, so the
+   app's own dark surface printed behind and below the document — a black-green
+   slab filling the rest of every exported invoice page.
+   The page itself has to be white for print. The document's own colours are
+   left alone: it sets `print-color-adjust: exact` on its band, table head and
+   stripes, which is the part that is genuinely meant to carry ink. */
+@media print {
+  html, body {
+    background: #fff !important;
+  }
+  .app-bg, .t-main, .farm-stage {
+    background-color: #fff !important;
+    background-image: none !important;
+  }
+  /* The decorative backdrop has no business on paper. */
+  .farm-scene, #boot { display: none !important; }
+}
+
+/* ── PAID stamp ───────────────────────────────────────────────────────────────
+   A round stamp struck across the document as a watermark. See
+   components/PaidStamp.jsx for when it is allowed to appear at all.
+
+   The ink is a variable because this mark has to survive THREE different
+   grounds, and a single hardcoded colour cannot:
+     • the Simple invoice on screen, which is a themed card — dark on ten of
+       the fourteen themes, where print-green ink is invisible;
+     • the GST invoice, which is a white page on screen;
+     • the printed page and the PDF, which are always white.
+   It was hardcoded to the print green at first and vanished completely on
+   screen, which is how this was caught. */
+.paid-stamp {
+  --stamp-ink: var(--t-accent-green, #047857);
+
+  position: absolute;
+  /* Lower right, over the totals — which is where a cashier actually strikes
+     one, next to the amount it is vouching for.
+     It sat on the left while the mark was BEHIND the content, to keep it out
+     from under the opaque panels. Now that it strikes over the page that
+     constraint is gone, and the right side is the conventional spot. */
+  right: 2.5rem;
+  bottom: 4.5rem;
+  width: 170px;
+  height: 170px;
+  pointer-events: none;
+  /* ON TOP of the content, which is what a struck stamp actually is.
+     Underneath it (z-index 0) the mark was sliced into fragments: this
+     document's panels have opaque white backgrounds, so only the slivers of
+     ring that happened to fall in the gaps between them came through.
+     Above the content at a low opacity, the whole mark reads AND the figures
+     under it stay legible — which is how a real stamp on a real invoice
+     behaves. pointer-events stay off, so it never takes a click. */
+  z-index: 3;
+  /* Struck by hand, so never quite square to the page. */
+  transform: rotate(-16deg);
+  /* Low enough to read the figures through it, high enough to be a mark
+     rather than a smudge. */
+  opacity: .28;
+}
+
+/* A white document, on screen or on paper, takes the dark print ink. */
+#invoice-print:not(.card) .paid-stamp,
+#purchase-print:not(.card) .paid-stamp { --stamp-ink: #047857; }
+
+.paid-stamp-svg { width: 100%; height: 100%; display: block; overflow: visible; }
+
+/* One ink for the whole mark, the way a real stamp works. */
+.paid-stamp-ring { fill: none; stroke: var(--stamp-ink); }
+.paid-stamp-rule { stroke: var(--stamp-ink); stroke-width: 2; }
+.paid-stamp-word {
+  fill: var(--stamp-ink);
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: 3px;
+}
+.paid-stamp-arc-text {
+  fill: var(--stamp-ink);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 2.5px;
+}
+.paid-stamp-date {
+  fill: var(--stamp-ink);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.paid-stamp-mark { fill: var(--stamp-ink); font-size: 12px; letter-spacing: 3px; }
+
+@media print {
+  /* The card-style document is re-grounded on white for print, so its ink has
+     to switch with it — the theme accent would print near-invisible. */
+  .paid-stamp { --stamp-ink: #047857 !important; opacity: .24 !important; }
+}
+
+/* Browsers drop backgrounds and strokes when printing unless told otherwise,
+   and without this the stamp prints as bare rotated text with no rings. */
+.paid-stamp, .paid-stamp * {
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
+}
+
+/* ── Counter View dashboard ────────────────────────────────────────────────────
+   The alternative dashboard layout, selectable in Store Settings. The CLASSIC
+   dashboard is untouched; nothing here applies unless a `cv-` class is present,
+   so the two can sit side by side without the usual "new styles leaked into the
+   old page" problem.
+
+   Everything is built on the app's own --t-* tokens rather than fixed colours.
+   That is the whole reason this survives all fourteen themes: the mockup these
+   came from used hardcoded hexes, which would have rendered a green panel on
+   Ocean Blue and Royal Purple.
+
+   Semantic colour is kept separate from the theme accent on purpose. "Overdue"
+   must not change hue when the shopkeeper picks a different theme — the accent
+   is branding, status is meaning. */
+.cv-metrics {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(var(--cv-n, 4), minmax(0, 1fr));
+  margin-bottom: 0.75rem;
+}
+@media (max-width: 1100px) { .cv-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px)  { .cv-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.cv-metric {
+  background: var(--t-card-bg);
+  border: 1px solid var(--t-card-border);
+  border-radius: 14px;
+  padding: 0.8rem 0.85rem 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.cv-metric-label { font-size: 0.72rem; color: var(--t-text-muted); font-weight: 500; }
+.cv-metric-v     { font-size: 1.5rem; line-height: 1.15; font-weight: 700; color: var(--t-text-primary); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.cv-metric-foot  { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; margin-top: 0.25rem; }
+.cv-metric-sub   { font-size: 0.72rem; color: var(--t-text-muted); min-width: 0; }
+/* The tile that needs attention earns a border, not a fill. A filled tile in a
+   row of outlined ones reads as "selected" rather than "urgent". */
+.cv-metric.is-alert { border-color: color-mix(in srgb, var(--t-accent-red) 45%, var(--t-card-border)); }
+
+/* ── Act today queue ──────────────────────────────────────────────────────── */
+.cv-queue { display: flex; flex-direction: column; }
+.cv-task {
+  display: grid;
+  grid-template-columns: 3px 24px minmax(0, 1fr) auto;
+  gap: 0.7rem;
+  align-items: center;
+  width: 100%;
+  padding: 0.7rem 0.6rem 0.7rem 0;
+  border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer; border-radius: 10px;
+}
+.cv-task:hover { background: var(--t-nav-active-bg); }
+.cv-task + .cv-task { border-top: 1px solid var(--t-card-border); }
+.cv-stripe { align-self: stretch; min-height: 32px; border-radius: 3px; }
+.cv-task-ico { display: grid; place-items: center; }
+/* Severity. Carried by the stripe, the icon AND the chip's word — never by
+   colour alone, because red and amber are close to indistinguishable under
+   deuteranopia (measured: ΔE 5.5–7.5, below the ΔE 8 floor). */
+.cv-task.sev-crit .cv-stripe, .cv-task.sev-crit .cv-task-ico { background: none; color: var(--t-accent-red); }
+.cv-task.sev-crit .cv-stripe { background: var(--t-accent-red); }
+.cv-task.sev-warn .cv-stripe { background: var(--t-accent-amber); }
+.cv-task.sev-warn .cv-task-ico { color: var(--t-accent-amber); }
+.cv-task.sev-info .cv-stripe { background: var(--t-accent-blue); }
+.cv-task.sev-info .cv-task-ico { color: var(--t-accent-blue); }
+.cv-task-main { display: block; font-size: 0.85rem; font-weight: 600; color: var(--t-text-primary); }
+.cv-task-sub  { display: block; font-size: 0.75rem; color: var(--t-text-muted); margin-top: 0.12rem; }
+.cv-task-val  { font-size: 0.95rem; font-weight: 700; text-align: right; white-space: nowrap; color: var(--t-text-primary); font-variant-numeric: tabular-nums; }
+
+/* ── Chips ────────────────────────────────────────────────────────────────── */
+.cv-chip {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  font-size: 0.66rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+  padding: 0.22rem 0.5rem; border-radius: 999px; white-space: nowrap;
+}
+.cv-chip.sev-crit { background: color-mix(in srgb, var(--t-accent-red) 16%, transparent);   color: var(--t-accent-red); }
+.cv-chip.sev-warn { background: color-mix(in srgb, var(--t-accent-amber) 16%, transparent); color: var(--t-accent-amber); }
+.cv-chip.sev-ok   { background: color-mix(in srgb, var(--t-accent-green) 16%, transparent); color: var(--t-accent-green); }
+.cv-chip.sev-info { background: color-mix(in srgb, var(--t-accent-blue) 16%, transparent);  color: var(--t-accent-blue); }
+
+/* ── Empty state ──────────────────────────────────────────────────────────── */
+.cv-clear {
+  display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+  padding: 1.75rem 1rem; text-align: center; color: var(--t-text-muted);
+}
+.cv-clear-ico { color: var(--t-accent-green); }
+
+/* ── Mini bars (payment split, leaderboards) ──────────────────────────────── */
+.cv-bars { display: flex; flex-direction: column; gap: 0.7rem; }
+.cv-bar-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem 0.75rem; align-items: center; }
+.cv-bar-label { font-size: 0.78rem; color: var(--t-text-secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-bar-val { font-size: 0.78rem; font-weight: 700; text-align: right; white-space: nowrap; color: var(--t-text-primary); font-variant-numeric: tabular-nums; }
+.cv-bar-track { grid-column: 1 / -1; height: 7px; border-radius: 4px; background: var(--t-nav-active-bg); overflow: hidden; }
+.cv-bar-fill  { display: block; height: 100%; border-radius: 4px; background: var(--t-accent-green); }
+.cv-bar-fill.is-2 { background: var(--t-accent-blue); }
+.cv-bar-fill.is-3 { background: var(--t-accent-amber); }
+
+/* ── Collection gauge ─────────────────────────────────────────────────────── */
+.cv-gauge { display: flex; align-items: center; gap: 1.1rem; flex-wrap: wrap; }
+.cv-gauge-ring { flex: none; }
+.cv-gauge-track { stroke: var(--t-nav-active-bg); }
+.cv-gauge-fill  { stroke: var(--t-accent-green); transition: stroke-dasharray .6s cubic-bezier(.2,.8,.3,1); }
+@media (prefers-reduced-motion: reduce) { .cv-gauge-fill { transition: none; } }
+.cv-gauge-rows { flex: 1; min-width: 150px; }
+.cv-gauge-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; padding: 0.4rem 0; }
+.cv-gauge-row + .cv-gauge-row { border-top: 1px solid var(--t-card-border); }
+.cv-gauge-row dt { font-size: 0.78rem; color: var(--t-text-muted); }
+.cv-gauge-row dd { margin: 0; font-size: 0.85rem; font-weight: 700; color: var(--t-text-primary); font-variant-numeric: tabular-nums; }
+
+/* ── Trend chart ──────────────────────────────────────────────────────────── */
+.cv-grid-line { stroke: var(--t-card-border); stroke-width: 1; }
+.cv-axis { fill: var(--t-text-muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.cv-trend-area { fill: color-mix(in srgb, var(--t-accent-green) 16%, transparent); }
+.cv-trend-line { fill: none; stroke: var(--t-accent-green); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.cv-trend-dot  { fill: var(--t-accent-green); stroke: var(--t-card-bg); stroke-width: 2; }
+.cv-trend-val  { fill: var(--t-text-primary); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Delta chip inside a metric tile. Direction is carried by the arrow glyph as
+   well as the colour, so "up" and "down" are still distinguishable when red
+   and green are not — the two hues sit well under the ΔE separation floor for
+   deuteranopia, which is the most common form. */
+.cv-delta { font-size: 0.7rem; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cv-delta.is-up   { color: var(--t-accent-green); }
+.cv-delta.is-down { color: var(--t-accent-red); }
+.cv-delta.is-flat { color: var(--t-text-muted); }

@@ -86,14 +86,18 @@ export default function UpdateNotification({ manualTrigger = 0 }) {
   if (state === "idle" || dismissed) return null;
 
   // Style helpers
-  const cardBase = "fixed bottom-4 right-4 z-[9999] max-w-sm w-[360px] rounded-2xl shadow-2xl border backdrop-blur p-4 text-sm";
+  // Same reasoning as the toasts: this card floats over the page, so it needs
+  // an opaque surface rather than a translucent dark panel that turns into a
+  // 9% wash on the light themes. .t-toast supplies the surface and the
+  // coloured left edge; see buildCSS.
+  const cardBase = "fixed bottom-4 right-4 z-[9999] max-w-sm w-[360px] rounded-2xl p-4 text-sm t-toast";
   const palette = {
-    checking:   "border-slate-700/50 bg-slate-900/95 text-slate-100",
-    available:  "border-emerald-700/50 bg-emerald-900/90 text-emerald-50",
-    progress:   "border-emerald-700/50 bg-emerald-900/90 text-emerald-50",
-    downloaded: "border-emerald-600/60 bg-gradient-to-br from-emerald-700 to-emerald-900 text-white",
-    uptodate:   "border-slate-700/50 bg-slate-900/95 text-slate-100",
-    error:      "border-red-700/60 bg-red-900/90 text-red-50"
+    checking:   "t-toast-info",
+    available:  "t-toast-success",
+    progress:   "t-toast-success",
+    downloaded: "t-toast-success",
+    uptodate:   "t-toast-info",
+    error:      "t-toast-error"
   };
 
   return (
@@ -132,9 +136,9 @@ export default function UpdateNotification({ manualTrigger = 0 }) {
 
         {state === "progress" && (
           <>
-            <div className="h-2 rounded-full bg-black/30 overflow-hidden">
+            <div className="h-2 rounded-full t-input-bg overflow-hidden">
               <div
-                className="h-full bg-emerald-300 transition-all duration-200"
+                className="h-full t-btn-grad transition-all duration-200"
                 style={{ width: `${Math.max(2, Math.min(100, progress))}%` }}
               />
             </div>
@@ -154,7 +158,7 @@ export default function UpdateNotification({ manualTrigger = 0 }) {
         {state === "downloaded" && (
           <>
             {info?.releaseNotes && (
-              <details className="text-xs bg-black/20 rounded-lg p-2 max-h-40 overflow-auto">
+              <details className="text-xs t-input-bg rounded-lg p-2 max-h-40 overflow-auto">
                 <summary className="cursor-pointer font-semibold opacity-90">What's new</summary>
                 <div
                   className="mt-2 prose prose-invert prose-sm max-w-none opacity-90"
@@ -171,13 +175,13 @@ export default function UpdateNotification({ manualTrigger = 0 }) {
             <div className="flex gap-2 pt-1">
               <button
                 onClick={handleInstall}
-                className="flex-1 px-3 py-2 rounded-xl font-bold bg-white text-emerald-900 hover:bg-emerald-50 transition"
+                className="flex-1 px-3 py-2 rounded-xl font-bold text-white t-btn-grad hover:opacity-90 transition"
               >
                 🔄 Restart & install
               </button>
               <button
                 onClick={handleDismiss}
-                className="px-3 py-2 rounded-xl font-medium bg-black/30 hover:bg-black/40 transition"
+                className="px-3 py-2 rounded-xl font-medium border t-border t-secondary hover:opacity-80 transition"
               >
                 Later
               </button>

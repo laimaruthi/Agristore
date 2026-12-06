@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     put: (tableName, data) => ipcRenderer.invoke('db-put', tableName, data),
     delete: (tableName, id) => ipcRenderer.invoke('db-delete', tableName, id),
     putAll: (tableName, dataArray) => ipcRenderer.invoke('db-put-all', tableName, dataArray),
+    replaceAll: (tableName, dataArray) => ipcRenderer.invoke('db-replace-all', tableName, dataArray),
     clear: (tableName) => ipcRenderer.invoke('db-clear', tableName),
     exportAll: () => ipcRenderer.invoke('db-export-all'),
     importAll: (data) => ipcRenderer.invoke('db-import-all', data),

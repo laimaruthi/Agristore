@@ -36,18 +36,25 @@ export default function Sidebar({ page, setPage, user, storeInfo, mobileOpen, se
       aria-label="Main navigation"
     >
       <nav className="flex-1 p-3 pt-5 space-y-0.5" aria-label="Pages">
-        {links.map((l) => {
+        {links.map((l, i) => {
           const active = page === l.id;
           return (
             <button
               key={l.id}
               onClick={() => navClick(l.id)}
               aria-current={active ? "page" : undefined}
-              className={`w-full text-left px-3 py-2.5 rounded-xl text-sm flex items-center gap-3 transition-all ${active ? "nav-active" : "nav-inactive"}`}
+              // The stagger runs once, on mount. The sidebar does not unmount
+              // when you change page, so it settles and then stays still —
+              // re-dealing the whole nav on every click would be noise.
+              style={{ animationDelay: `${i * 35}ms` }}
+              className={`nav-item w-full text-left px-3 py-2.5 rounded-xl text-sm flex items-center gap-3 transition-all ${active ? "nav-active" : "nav-inactive"}`}
             >
-              <Icon name={l.icon} size={18} />
+              <Icon name={l.icon} size={18} className="nav-icon" />
               <span>{l.label}</span>
-              {active && <span className="ml-auto w-1.5 h-4 rounded-full" style={{ background: "linear-gradient(180deg,#34d399,#059669)" }}></span>}
+              {/* The active-page marker. Fixed emerald here meant the one piece of
+                  chrome that says "you are here" stayed green on Ocean Blue and
+                  Royal Purple, next to a nav item the theme had already recoloured. */}
+              {active && <span className="nav-marker ml-auto w-1.5 h-4 rounded-full" style={{ background: "linear-gradient(180deg,var(--t-accent-from),var(--t-btn-from))" }}></span>}
             </button>
           );
         })}

@@ -43,6 +43,19 @@ const PATHS = {
   bell: 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
   logout: 'M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5-5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z',
   print: 'M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z',
+
+  // Password reveal. The login page used the 👁️/🙈 emoji pair, which renders
+  // at a different size, weight and colour in every font on every platform and
+  // cannot take the theme's text colour at all. These two share the same eye
+  // outline so the toggle reads as one control changing state rather than two
+  // unrelated pictures swapping places.
+  eye: 'M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zm0 12.5a5 5 0 110-10 5 5 0 010 10zm0-8a3 3 0 100 6 3 3 0 000-6z',
+  eyeOff: 'M12 7a5 5 0 014.78 6.47l2.93 2.93A11.8 11.8 0 0023 12c-1.73-4.39-6-7.5-11-7.5-1.27 0-2.49.2-3.64.57l2.17 2.17c.47-.15.96-.24 1.47-.24zM2.71 3.16L1.39 4.47l2.17 2.17A11.76 11.76 0 001 12c1.73 4.39 6 7.5 11 7.5 1.52 0 2.98-.29 4.32-.82l.3.3 2.78 2.78 1.31-1.31L2.71 3.16zM7.53 10.6l1.55 1.55a3 3 0 003.37 3.37l1.55 1.55A5 5 0 017.53 10.6z',
+
+  // Display preferences (the bottom-left dock): a painter's palette and the
+  // conventional "A" pair for text size.
+  palette: 'M12 3a9 9 0 000 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01a1.49 1.49 0 01-.37-.99c0-.83.67-1.5 1.5-1.5H16a5 5 0 005-5c0-4.42-4.03-8-9-8zm-5.5 9a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3-4a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3.5 4a1.5 1.5 0 110-3 1.5 1.5 0 010 3z',
+  textSize: 'M2.5 19l4.2-11h2.1l4.2 11h-2.05l-.95-2.7H5.5L4.55 19H2.5zm3.6-4.4h3.3L7.75 9.9 6.1 14.6zM15 19V8h2v4.5h4V8h2v11h-2v-4.5h-4V19h-2z',
 };
 
 export function Icon({ name, size = 20, className = '', strokeWidth = 0, ...props }) {
