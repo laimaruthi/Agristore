@@ -1,7 +1,7 @@
 {
   "name": "agristore",
   "private": true,
-  "version": "1.5.2",
+  "version": "1.6.0",
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
@@ -15,7 +15,9 @@
     "electron:build": "npm run build && electron-builder --win --x64",
     "electron:publish": "npm run build && electron-builder --win --x64 --publish always",
     "postinstall": "electron-builder install-app-deps",
-    "verify:migrations": "ELECTRON_RUN_AS_NODE=1 electron scripts/verify-migrations.cjs"
+    "verify:migrations": "ELECTRON_RUN_AS_NODE=1 electron scripts/verify-migrations.cjs",
+    "licenses": "node scripts/license-report.cjs",
+    "licenses:json": "node scripts/license-report.cjs --json"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

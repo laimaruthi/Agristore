@@ -15,6 +15,7 @@ import Alert from '../components/Alert';
 import { Icon } from '../components/Icon';
 import riceIcon from '../assets/sheaf-of-rice.png';
 import FarmScene from '../components/FarmScene';
+import { fmtDate } from '../utils/helpers';
 import { version as APP_VERSION } from '../../package.json';
 
 // Field styling, shared by the two inputs. Theme tokens throughout: the raw
@@ -24,7 +25,7 @@ const FIELD =
   'w-full px-4 py-3 rounded-xl border t-border t-input-bg t-primary ' +
   'focus:outline-none transition-all duration-200';
 
-export default function LicenseActivationPage({ onActivated }) {
+export default function LicenseActivationPage({ onActivated, status}) {
   const [licenseKey, setLicenseKey] = useState('');
   const [storeName, setStoreName] = useState('');
   const [machineId, setMachineId] = useState('');
@@ -94,8 +95,8 @@ export default function LicenseActivationPage({ onActivated }) {
 
   if (success) {
     return (
-      <FarmScene density={3}>
-        <div className="text-center anim-pop">
+      <FarmScene>
+        <div className="card w-full max-w-md p-10 text-center anim-pop">
           {/* The tick is DRAWN (stroke-dashoffset animating to 0) inside a ring
               that scales up behind it, so the moment reads as the app
               confirming something rather than as a new screen appearing. */}
@@ -116,26 +117,58 @@ export default function LicenseActivationPage({ onActivated }) {
     );
   }
 
-  return (
-    <FarmScene density={3} className="p-4">
-      <div className="w-full max-w-md">
-        {/* Logo */}
-        <div className="text-center mb-7">
-          <div className="w-24 h-24 mx-auto mb-4 rounded-2xl p-3 shadow-lg flex items-center justify-center
-                          border t-border t-card-bg anim-pop">
-            <img src={riceIcon} alt="AgriStore" className="w-full h-full object-contain" />
-          </div>
-          <h1 className="text-3xl font-bold page-title anim-rise" style={{ animationDelay: '60ms' }}>AgriStore</h1>
-          <p className="t-secondary mt-2 anim-rise" style={{ animationDelay: '110ms' }}>Agricultural Store Management</p>
-        </div>
+  const expired = status?.status === 'expired';
+  const expiredOn = (() => {
+    if (!status?.expiryDate) return null;
+    // fmtDate formats the stored "YYYY-MM-DD" string directly; the Date is
+    // only built to decide whether there is a real date to show at all.
+    if (Number.isNaN(new Date(status.expiryDate).getTime())) return null;
+    return fmtDate(status.expiryDate);
+  })();
 
-        {/* Activation Card */}
-        <div className="card p-6 shadow-2xl anim-rise" style={{ animationDelay: '160ms' }}>
+  return (
+    <FarmScene className="p-4">
+      <div className="w-full max-w-md">
+        {/* One card, the way the sign-in screen is built. The mark and the
+            title used to float above it, straight on the scene — and the
+            scene is a sunset, so a muted subtitle and a gradient-filled
+            heading had nothing opaque behind them and washed out against the
+            bright sky. Everything that is text now sits on the card surface,
+            which is opaque over the scene (see .farm-tilt .card). */}
+        <div className="card p-8 shadow-2xl anim-rise">
+          <div className="text-center mb-8">
+            <div className="w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg bg-emerald-500/10 ring-1 ring-emerald-400/20 p-2.5 anim-pop">
+              <img src={riceIcon} alt="AgriStore" className="w-full h-full object-contain" />
+            </div>
+            <h1 className="text-3xl font-bold page-title anim-rise" style={{ animationDelay: '60ms' }}>AgriStore</h1>
+            <p className="t-secondary mt-1.5 anim-rise" style={{ animationDelay: '110ms' }}>Agricultural Store Management</p>
+          </div>
+
           <h2 className="text-xl font-bold t-primary mb-1 flex items-center gap-2">
             <Icon name="settings" size={18} className="t-secondary" />
             License Activation
           </h2>
-          <p className="text-sm t-muted mb-6">Enter your license key to activate AgriStore</p>
+          {/* A licence that RAN OUT and a machine that was never activated
+              used to land on exactly the same screen, worded for a first
+              install. Somebody whose ten-day key lapsed overnight was told to
+              "activate AgriStore", with no indication that anything expired,
+              no date, and — the part that actually frightens people — no word
+              about whether the shop's records were still there. They are:
+              expiry is a check against license.json and never touches the
+              database. */}
+          {expired ? (
+            <div className="mb-6 rounded-xl border t-border t-input-bg p-3">
+              <p className="text-sm font-semibold t-primary">
+                Your {status?.plan ? `${status.plan} license` : "license"} expired{expiredOn ? ` on ${expiredOn}` : ""}.
+              </p>
+              <p className="text-sm t-secondary mt-1">
+                Enter a renewal key below to carry on. <strong className="t-primary">Your data is safe</strong> — every
+                invoice, customer and item is still on this computer, exactly as you left it.
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm t-muted mb-6">Enter your license key to activate AgriStore</p>
+          )}
 
           {/* Machine ID */}
           <div className="mb-4 p-3 rounded-xl border t-border t-input-bg">
@@ -212,17 +245,15 @@ export default function LicenseActivationPage({ onActivated }) {
           </button>
 
           {/* Help Text */}
-          <div className="mt-6 pt-4 border-t t-border">
+          <div className="mt-6 pt-4 border-t t-border space-y-2">
             <p className="text-xs t-muted text-center">
               Don't have a license key? Contact support with your Machine ID above.
             </p>
+            <p className="text-center text-xs t-muted anim-fade" style={{ animationDelay: '320ms' }}>
+              AgriStore v{APP_VERSION} • Licensed Software
+            </p>
           </div>
         </div>
-
-        {/* Footer */}
-        <p className="text-center text-xs t-muted mt-6 anim-fade" style={{ animationDelay: '320ms' }}>
-          AgriStore v{APP_VERSION} • Licensed Software
-        </p>
       </div>
     </FarmScene>
   );

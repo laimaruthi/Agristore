@@ -28,6 +28,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { derivePlan, fingerprint, appendRecord, LEDGER_PATH } = require('./scripts/license-ledger.cjs');
 
 const PRIVATE_KEY_PATH = process.env.AGRISTORE_PRIVATE_KEY
   || path.join(__dirname, 'license-keys', 'private.pem');
@@ -52,14 +53,19 @@ function loadPrivateKey() {
  * Build and sign a license token.
  * @returns { licenseKey, payload }
  */
-function generateLicenseToken(machineId, storeName, validityDays) {
+function generateLicenseToken(machineId, storeName, validityDays, plan) {
   const expiryDate = validityDays
     ? new Date(Date.now() + Number(validityDays) * 86400000).toISOString()
     : null; // null = lifetime
 
+  // `plan` is signed along with everything else, so the app can STATE the plan
+  // instead of guessing it from a day count. Keys issued before this field
+  // existed simply do not carry it; checkLicense() names those from their
+  // expiry instead, which is why the field is additive and never required.
   const payload = {
     machineId,
     storeName,
+    plan: plan || derivePlan(validityDays),
     createdAt: new Date().toISOString(),
     expiryDate,
     version: '2.0'
@@ -94,6 +100,24 @@ if (args.length < 2) {
   process.exit(1);
 }
 
+// Optional labels, pulled out before the positional parsing so the original
+// `<id> "<store>" [days]` form keeps working exactly as it did.
+//   --plan "Trial"          override the plan name that gets signed
+//   --machine "Counter PC"  what this computer is CALLED; the machine ID is a
+//                           hash of the hostname and cannot be read back, so
+//                           if it is not written down here it is lost
+//   --customer "Ravi"       who to contact about a renewal
+const flag = (name) => {
+  const i = args.indexOf(`--${name}`);
+  if (i === -1) return null;
+  const value = args[i + 1];
+  args.splice(i, value === undefined ? 1 : 2);
+  return value ?? null;
+};
+const planFlag = flag('plan');
+const machineName = flag('machine');
+const customer = flag('customer');
+
 // MachineId is normalized to upper-case (matches the app's getMachineId()).
 const machineId = args[0].toUpperCase();
 // VALIDITY_DAYS is optional and must be the trailing numeric arg if present.
@@ -104,7 +128,7 @@ if (nameArgs.length > 1 && /^\d+$/.test(nameArgs[nameArgs.length - 1])) {
 }
 const storeName = nameArgs.join(' ');
 
-const { licenseKey, payload } = generateLicenseToken(machineId, storeName, validityDays);
+const { licenseKey, payload } = generateLicenseToken(machineId, storeName, validityDays, planFlag);
 
 console.log(`
 ╔══════════════════════════════════════════════════════════════════════════════╗
@@ -112,6 +136,7 @@ console.log(`
 ╚══════════════════════════════════════════════════════════════════════════════╝
 `);
 console.log(`  Store Name:    ${payload.storeName}`);
+console.log(`  Plan:          ${payload.plan}`);
 console.log(`  Machine ID:    ${payload.machineId}`);
 console.log(`  Generated:     ${payload.createdAt}`);
 console.log(`  Expires:       ${payload.expiryDate || 'Never (lifetime)'}`);
@@ -126,6 +151,7 @@ const fileContent = `
 AGRISTORE LICENSE
 =================
 Store Name:    ${payload.storeName}
+Plan:          ${payload.plan}
 Machine ID:    ${payload.machineId}
 Generated:     ${payload.createdAt}
 Expires:       ${payload.expiryDate || 'Never (lifetime)'}
@@ -142,5 +168,22 @@ Instructions:
 
 fs.writeFileSync(path.join(__dirname, fileName), fileContent.trim());
 console.log(`  📄 License saved to: ${fileName}\n`);
+
+// Record the issuance. The key itself is NOT stored — only a fingerprint of
+// it — so a copy of the ledger is not a bundle of working licences.
+appendRecord({
+  machineId: payload.machineId,
+  machineName: machineName || null,
+  storeName: payload.storeName,
+  customer: customer || null,
+  plan: payload.plan,
+  validityDays: validityDays == null ? null : Number(validityDays),
+  issuedAt: payload.createdAt,
+  expiryDate: payload.expiryDate,
+  keyFile: fileName,
+  keyFingerprint: fingerprint(licenseKey),
+});
+console.log(`  📒 Recorded in: ${path.relative(__dirname, LEDGER_PATH)}`);
+console.log(`     Run \`npm run licenses\` to rebuild the status page.\n`);
 
 module.exports = { generateLicenseToken };

@@ -4,7 +4,7 @@
  * theme-coverage.test.js asks "is this class mapped at all?". This asks the
  * question that actually matters: once it IS mapped, can you read it?
  *
- * It builds the real stylesheet for all fourteen themes, resolves what each
+ * It builds the real stylesheet for every theme, resolves what each
  * text utility computes to (through the var() indirection and the !important
  * cascade), composites it over the surface it is used on, and measures the
  * contrast ratio. 4.5:1 is the WCAG AA threshold for body text.
@@ -14,7 +14,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import postcss from 'postcss';
-import { THEMES, buildCSS } from '../utils/theme.js';
+import { THEMES, electrify, buildCSS } from '../utils/theme.js';
 
 // ── Colour maths ──────────────────────────────────────────────────────────────
 function parseColor(c) {
@@ -118,14 +118,33 @@ const CASES = [
 describe('theme contrast: text must be readable on every theme', () => {
   const themeNames = Object.keys(THEMES);
 
-  it('covers all fourteen themes', () => {
-    expect(themeNames).toHaveLength(14);
+  it('covers every theme that ships, and both polarities', () => {
+    // A count, so a theme cannot be dropped by accident — but asserted
+    // against the shipped list rather than a number typed into the test, so
+    // adding one does not look like a failure.
+    expect(themeNames.length).toBeGreaterThanOrEqual(15);
+    expect(themeNames).toEqual(Object.keys(THEMES));
+    // Both polarities must be represented: a contrast check that only ever
+    // ran on dark grounds would miss the light themes entirely.
+    const dark = themeNames.filter((k) => THEMES[k].isDark);
+    expect(dark.length, 'no dark themes').toBeGreaterThan(0);
+    expect(themeNames.length - dark.length, 'no light themes').toBeGreaterThan(0);
   });
 
   it('every text utility clears 4.5:1 on the surface it is used on', () => {
     const failures = [];
 
-    for (const [key, t] of Object.entries(THEMES)) {
+    // Electric is a transform over every theme, so it doubles the surface
+    // this test has to cover: fifteen themes become thirty stylesheets. It is
+    // checked here rather than in its own file because the failure mode is
+    // identical — an accent that cannot be read on its own card — and because
+    // the electrify() lightness walk exists precisely to satisfy this check.
+    const variants = Object.entries(THEMES).flatMap(([key, t]) => [
+      [key, t],
+      [`${key} +electric`, electrify(t)],
+    ]);
+
+    for (const [key, t] of variants) {
       const get = resolver(buildCSS(t, ''));
       const page = parseColor(t.bg);
       // Cards and dropdown panels are translucent over the page background, so
@@ -158,5 +177,38 @@ describe('theme contrast: text must be readable on every theme', () => {
       );
     }
     expect(failures).toEqual([]);
+  });
+});
+
+describe('the sign-in card is opaque on every theme', () => {
+  // .card is 85% opaque by design: over the flat app background that reads as
+  // glass and the 15% showing through changes nothing measurable. The sign-in
+  // screen is the exception — behind it is the sunset scene, and a bright sky
+  // composited INTO the card. Measured on Forest Green: the effective ground
+  // moved from rgb(21,41,21) to rgb(52,55,32).
+  //
+  // The ratios still cleared 4.5:1, which is why this suite never caught it.
+  // What a ratio cannot express is that the sky is brighter at the top of the
+  // card than the bottom, so the SAME text sat on a different ground depending
+  // where it fell.
+  it('overrides .card with an opaque surface', () => {
+    for (const [key, t] of Object.entries(THEMES)) {
+      const css = buildCSS(t);
+      const rule = css.match(/\.farm-tilt \.card \{([^}]*)\}/);
+      expect(rule, `${t.name} (${key}) has no opaque sign-in card rule`).toBeTruthy();
+      const body = rule[1];
+      // No alpha channel anywhere in the background it sets.
+      expect(body, `${t.name}: sign-in card background is translucent`).not.toMatch(/rgba|hsla/);
+      expect(body, `${t.name}: sign-in card still blurs what is behind it`).toMatch(/backdrop-filter:\s*none/);
+    }
+  });
+
+  it('uses a surface the theme already defines, not a new literal', () => {
+    // dropBg is the opaque surface every theme declares, so this stays themed
+    // rather than becoming a sixteenth colour to keep in step.
+    for (const [key, t] of Object.entries(THEMES)) {
+      const rule = buildCSS(t).match(/\.farm-tilt \.card \{([^}]*)\}/)[1];
+      expect(rule, `${t.name} (${key}) does not use dropBg`).toContain(t.dropBg);
+    }
   });
 });

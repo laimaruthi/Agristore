@@ -965,7 +965,7 @@ export default function PurchasesPage({
               <Input label="Item Name *" value={editPurItemForm.name} onChange={(e) => setEditPurItemForm((p) => ({ ...p, name: e.target.value }))} />
               <CategoryField value={editPurItemForm.category} onChange={(v) => setEditPurItemForm((p) => ({ ...p, category: v }))} categories={safePurchaseCategories} onAddCategory={onAddPurchaseCategory} categoryGst={categoryGst} setCategoryGst={setCategoryGst} label="Category" />
               <div className="grid grid-cols-2 gap-3 items-start">
-                <InclusivePriceField label="Purchase Price (₹)" value={editPurItemForm.price} onChange={(v) => setEditPurItemForm((p) => ({ ...p, price: v }))} cgst={editPurItemForm.cgst} sgst={editPurItemForm.sgst} />
+                <InclusivePriceField label="Purchase Price (₹)" value={editPurItemForm.price} onChange={(v) => setEditPurItemForm((p) => ({ ...p, price: v }))} cgst={editPurItemForm.cgst} sgst={editPurItemForm.sgst} alwaysInclusive />
                 <Input label="Discount %" type="number" value={editPurItemForm.discount} onChange={(e) => setEditPurItemForm((p) => ({ ...p, discount: e.target.value }))} />
               </div>
               <div className="grid grid-cols-2 gap-3">

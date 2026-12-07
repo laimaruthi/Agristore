@@ -24,39 +24,34 @@ describe('FarmScene', () => {
     expect(scene.querySelectorAll('button, a, input')).toHaveLength(0);
   });
 
-  it('draws a full field rather than a token sprig', () => {
-    const { container } = render(<FarmScene density={4} />);
-    expect(container.querySelectorAll('.farm-row')).toHaveLength(4);
-    expect(container.querySelectorAll('.farm-stalk')).toHaveLength(48);
-    expect(container.querySelectorAll('.farm-hill')).toHaveLength(3);
-    expect(container.querySelectorAll('.farm-mote')).toHaveLength(9);
-    expect(container.querySelectorAll('.farm-cloud')).toHaveLength(3);
-    expect(container.querySelectorAll('.farm-bird')).toHaveLength(4);
-    expect(container.querySelectorAll('.farm-turbine')).toHaveLength(3);
-    expect(container.querySelectorAll('.farm-leaf-fall')).toHaveLength(6);
-    expect(container.querySelectorAll('.farm-fence-post')).toHaveLength(25);
-  });
-
-  it('draws butterflies that can actually be seen', () => {
-    // They were 22px at 30% opacity, which on a dark field is present in the
-    // DOM and absent from the page. Four wings and antennae are what make the
-    // silhouette legible at this size — a single pair reads as a moth.
+  it('draws the sunset band: sun, clouds and three hill ridges', () => {
     const { container } = render(<FarmScene />);
-    const bf = container.querySelectorAll('.farm-butterfly');
-    expect(bf).toHaveLength(5);
-    bf.forEach((b) => {
-      expect(b.querySelectorAll('.farm-bf-wing')).toHaveLength(4);
-      expect(b.querySelectorAll('.farm-bf-antenna')).toHaveLength(2);
-    });
+    expect(container.querySelectorAll('.farm-sky')).toHaveLength(1);
+    expect(container.querySelectorAll('.farm-sun-pulse')).toHaveLength(1);
+    // Two clouds on independent drifts, so they never move in lockstep.
+    expect(container.querySelectorAll('.farm-drift-a, .farm-drift-b')).toHaveLength(2);
+    // Far ridge, terraced farmland, near hill.
+    expect(container.querySelectorAll('.farm-layer-ridge, .farm-layer-terrace, .farm-layer-near')).toHaveLength(3);
   });
 
-  it('gives each row its position, so the wheat can part around the cursor', () => {
-    // The bend is the signed difference between the pointer and the row's own
-    // centre; without --row-pos every row would lean the same way together.
-    const { container } = render(<FarmScene density={4} />);
-    const positions = [...container.querySelectorAll('.farm-row')]
-      .map((r) => r.style.getPropertyValue('--row-pos'));
-    expect(positions).toEqual(['-0.750', '-0.250', '0.250', '0.750']);
+  it('draws the wheat on a canvas, not as a hundred DOM nodes', () => {
+    // ~100 stalks each integrating a velocity every frame. That many animated
+    // elements is what makes a login screen feel heavy.
+    const { container } = render(<FarmScene />);
+    expect(container.querySelectorAll('canvas.farm-canvas')).toHaveLength(1);
+    expect(container.querySelectorAll('.farm-stalk')).toHaveLength(0);
+  });
+
+  it('gives every band its own parallax depth', () => {
+    // Same travel on every layer is a slide, not depth.
+    const { container } = render(<FarmScene />);
+    const layers = [...container.querySelectorAll('.farm-layer')]
+      .map((el) => [...el.classList].find((c) => c.startsWith('farm-layer-')));
+    expect(new Set(layers).size, 'two bands share a depth class').toBe(layers.length);
+    expect(layers).toEqual(expect.arrayContaining([
+      'farm-layer-sun', 'farm-layer-clouds', 'farm-layer-ridge',
+      'farm-layer-terrace', 'farm-layer-near',
+    ]));
   });
 
   it('renders the same field every time, so it cannot twitch as you type', () => {
@@ -67,12 +62,14 @@ describe('FarmScene', () => {
     expect(a).toBe(b);
   });
 
-  it('uses theme tokens, never a hardcoded palette', () => {
-    // The scene must follow Ocean Blue and Light Fresh like everything else.
-    // Colours live in index.css on --t-* tokens; the markup carries none.
+  it('is deliberately a fixed sunset, not a themed surface', () => {
+    // Every other surface in the app takes its colour from the --t-* tokens.
+    // This one does not, on purpose: sign-in is shown BEFORE a theme is
+    // chosen, and the sunset is the brand moment rather than a recolourable
+    // panel. The check is inverted from the usual rule, so that inverting it
+    // back is a deliberate act rather than a drift.
     const { container } = render(<FarmScene />);
-    expect(container.innerHTML).not.toMatch(/#[0-9a-f]{6}/i);
-    expect(container.innerHTML).not.toMatch(/\b(?:text|bg|border|fill)-(?:emerald|green|slate)-\d/);
+    expect(container.innerHTML).toMatch(/#f6bd60|#f4a261|#283618/i);
   });
 });
 
@@ -117,5 +114,71 @@ describe('login page composition', () => {
     expect(screen.getByPlaceholderText('Enter email')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Enter password')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();
+  });
+});
+
+describe('Remember me', () => {
+  const KEY = 'agristore_remember_email';
+  let store;
+  beforeEach(() => {
+    store = {};
+    localStorage.getItem.mockImplementation((k) => (k in store ? store[k] : null));
+    localStorage.setItem.mockImplementation((k, v) => { store[k] = String(v); });
+    localStorage.removeItem.mockImplementation((k) => { delete store[k]; });
+  });
+
+  const renderLogin = (onLogin = () => {}) =>
+    render(<LoginPage onLogin={onLogin} users={[]} storeName="Test Store" />);
+
+  it('is offered on the form', () => {
+    renderLogin();
+    expect(screen.getByRole('checkbox', { name: /remember me/i })).toBeInTheDocument();
+  });
+
+  it('is off by default when nothing was remembered', () => {
+    renderLogin();
+    expect(screen.getByRole('checkbox', { name: /remember me/i }).checked).toBe(false);
+    expect(screen.getByPlaceholderText('Enter email').value).toBe('');
+  });
+
+  it('pre-fills the remembered address and shows itself as on', () => {
+    store[KEY] = 'manager@store.in';
+    renderLogin();
+    expect(screen.getByPlaceholderText('Enter email').value).toBe('manager@store.in');
+    expect(screen.getByRole('checkbox', { name: /remember me/i }).checked).toBe(true);
+  });
+
+  it('NEVER stores the password', () => {
+    // The one thing that proves who you are is the one thing that cannot be
+    // remembered — this is a shared till, often left unlocked, and the thing
+    // behind it is the whole ledger.
+    const src = require('node:fs').readFileSync(
+      require('node:path').resolve(__dirname, '../pages/LoginPage.jsx'), 'utf8');
+    const writes = [...src.matchAll(/localStorage\.setItem\(([^)]*)\)/g)].map((m) => m[1]);
+    expect(writes.length).toBeGreaterThan(0);
+    for (const w of writes) {
+      expect(w, `a login page write mentions the password: ${w}`).not.toMatch(/password/i);
+    }
+    // ...and no token standing in for one.
+    expect(src).not.toMatch(/setItem\([^)]*(token|session|credential)/i);
+  });
+
+  it('survives storage that throws', () => {
+    // A private window or a locked-down browser throws on access. Sign-in must
+    // still work; remembering is a convenience, not a dependency.
+    localStorage.getItem.mockImplementation(() => { throw new Error('denied'); });
+    expect(() => renderLogin()).not.toThrow();
+    expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();
+  });
+
+  it('only writes after the credentials check out', () => {
+    // Remembering an address that does not work would pre-fill a wrong value
+    // forever, with nothing on screen explaining why.
+    const src = require('node:fs').readFileSync(
+      require('node:path').resolve(__dirname, '../pages/LoginPage.jsx'), 'utf8');
+    const call = src.indexOf('await loginLocal(');
+    const write = src.indexOf('localStorage.setItem(REMEMBER_KEY');
+    expect(call).toBeGreaterThan(-1);
+    expect(write, 'the remembered email is written before login succeeds').toBeGreaterThan(call);
   });
 });

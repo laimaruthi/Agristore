@@ -321,318 +321,31 @@ input[type="search"]::-webkit-search-decoration {
 .boot-sweep   { animation: t-sweep 1.3s cubic-bezier(.5,0,.5,1) infinite; }
 
 /* ── Farm scene ───────────────────────────────────────────────────────────────
-   Backdrop for the entry screens. See components/FarmScene.jsx for the three
-   rules it keeps (decoration only, themed not green, cheap to run).
+   The backdrop behind sign-in and licence activation: a golden-hour field.
+   Three parts in depth order — a sky gradient, an SVG band (sun, clouds, three
+   hill ridges) and a canvas of wheat along the bottom.
 
-   Every colour below is a --t-* token with a fallback, so the scene follows
-   whichever of the fourteen themes is active. The fallbacks are the default
-   Forest Green values, for the brief moment on the activation screen before
-   the theme stylesheet has mounted.
+   Deliberately a FIXED palette, not the --t-* theme tokens the rest of the app
+   uses. This screen is shown before a theme is chosen and is the one branded
+   moment in the product; the sunset is the design, not a recolourable surface.
 
-   All animation is transform/opacity only — both compositor properties, so
-   none of this triggers layout or paint on a frame. Nothing uses `forwards`:
-   the prefers-reduced-motion block above collapses the duration, and without
-   a forwards fill each element then simply rests at its base CSS position
-   rather than being parked wherever its last keyframe happened to leave it. */
-
-.farm-scene {
-  position: absolute;
-  /* Pinned to the top of the stage and exactly one viewport tall, rather than
-     stretched to `inset: 0`. The stage can now scroll, and a backdrop sized to
-     the full scroll height would put the horizon somewhere below the window
-     instead of along its bottom edge. */
-  inset: 0 0 auto 0;
-  height: 100vh;
-  min-height: 100%;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-}
-
-/* ── Sun ── */
-.farm-sun {
-  position: absolute;
-  top: 8%;
-  right: 12%;
-  width: 22rem;
-  height: 22rem;
-  border-radius: 50%;
-  background: radial-gradient(circle,
-    var(--t-accent-to, #6ee7b7) 0%,
-    color-mix(in srgb, var(--t-accent-from, #34d399) 60%, transparent) 38%,
-    transparent 68%);
-  opacity: .16;
-  filter: blur(16px);
-  animation: farm-breathe 9s ease-in-out infinite;
-}
-
-/* ── Clouds ──
-   Soft horizontal smudges. Two stacked radial gradients read as a cloud far
-   more cheaply than a shape with a blur filter over it. */
-.farm-cloud {
-  position: absolute;
-  height: 6rem;
-  width: 18rem;
-  border-radius: 50%;
-  opacity: .07;
-  background:
-    radial-gradient(ellipse 55% 70% at 32% 60%, var(--t-text-primary, #d1fae5) 0%, transparent 70%),
-    radial-gradient(ellipse 45% 85% at 62% 45%, var(--t-text-primary, #d1fae5) 0%, transparent 70%);
-  filter: blur(6px);
-  will-change: transform;
-}
-.farm-cloud-a { top: 12%; left: 6%;  animation: farm-drift-a 64s linear infinite; }
-.farm-cloud-b { top: 26%; left: 44%; width: 24rem; height: 7rem; opacity: .05;
-                animation: farm-drift-b 86s linear infinite; }
-.farm-cloud-c { top: 6%;  left: 70%; width: 14rem; height: 5rem;
-                animation: farm-drift-a 72s linear infinite reverse; }
-
-/* ── Rolling fields ── */
-.farm-hills {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  width: 100%;
-  height: 46vh;
-  min-height: 15rem;
-}
-.farm-hill { fill: var(--t-accent-from, #34d399); }
-/* Kept this faint on purpose. The card can sit over the hills on a short
-   window, and the card is translucent — a stronger band here would show
-   through and move the contrast of the text on top of it. */
-.farm-hill-back  { opacity: .07; }
-.farm-hill-mid   { opacity: .10; }
-.farm-hill-front { opacity: .14; }
-
-/* ── Wheat ── */
-.farm-field {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: flex-end;
-  opacity: .30;
-}
-.farm-row {
-  flex: 1 1 0;
-  min-width: 15rem;
-  height: 14rem;
-  display: block;
-}
-
-.farm-stem, .farm-leaf, .farm-grain { fill: none; stroke: none; }
-.farm-stem {
-  stroke: var(--t-accent-from, #34d399);
-  stroke-width: 2.4;
-  stroke-linecap: round;
-}
-.farm-leaf  { fill: var(--t-accent-from, #34d399); opacity: .75; }
-.farm-grain { fill: var(--t-accent-to, #6ee7b7); opacity: .9; }
-
-/* The sway pivots at the base of the stalk, which is the bottom of the
-   viewBox — anywhere else and the wheat slides along the ground instead of
-   bending in the wind. Each stalk gets its own angle and period from the
-   component, so the row moves as a field rather than in lockstep. */
-.farm-stalk {
-  transform-origin: 24px 160px;
-  animation-name: farm-sway;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
-  /* No will-change here on purpose. There are 48 of these, and the hint asks
-     the compositor to promote every one to its own layer — on the cheap
-     counter PC this app is built for, that costs far more than the plain
-     rotate it would be accelerating. The handful of full-bleed .farm-layer
-     elements below are worth promoting; forty-eight SVG groups are not. */
-}
-
-/* ── Seed motes ── */
-.farm-mote {
-  position: absolute;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--t-accent-to, #6ee7b7);
-  opacity: .22;
-  /* Nine of them, same reasoning as the stalks. */
-}
-.farm-mote-1 { left:  8%; bottom: 18%; animation: farm-float-a 17s ease-in-out infinite; }
-.farm-mote-2 { left: 19%; bottom: 30%; animation: farm-float-b 23s ease-in-out infinite; animation-delay: -4s; }
-.farm-mote-3 { left: 31%; bottom: 12%; animation: farm-float-a 20s ease-in-out infinite; animation-delay: -9s; }
-.farm-mote-4 { left: 44%; bottom: 26%; animation: farm-float-b 26s ease-in-out infinite; animation-delay: -2s; }
-.farm-mote-5 { left: 57%; bottom: 15%; animation: farm-float-a 19s ease-in-out infinite; animation-delay: -12s; }
-.farm-mote-6 { left: 68%; bottom: 33%; animation: farm-float-b 24s ease-in-out infinite; animation-delay: -6s; }
-.farm-mote-7 { left: 79%; bottom: 20%; animation: farm-float-a 22s ease-in-out infinite; animation-delay: -15s; }
-.farm-mote-8 { left: 89%; bottom: 28%; animation: farm-float-b 21s ease-in-out infinite; animation-delay: -3s; }
-.farm-mote-9 { left: 63%; bottom: 44%; animation: farm-float-a 28s ease-in-out infinite; animation-delay: -18s; }
-
-@keyframes farm-sway {
-  0%, 100% { transform: rotate(calc(var(--farm-sway, 3deg) * -1)); }
-  50%      { transform: rotate(var(--farm-sway, 3deg)); }
-}
-@keyframes farm-breathe {
-  0%, 100% { transform: scale(1);    opacity: .16; }
-  50%      { transform: scale(1.07); opacity: .22; }
-}
-@keyframes farm-drift-a {
-  0%   { transform: translate3d(-14vw, 0, 0); }
-  100% { transform: translate3d(114vw, 0, 0); }
-}
-@keyframes farm-drift-b {
-  0%   { transform: translate3d(-50vw, 0, 0); }
-  100% { transform: translate3d(104vw, 0, 0); }
-}
-/* Motes rise, wander sideways and fade at the top of their arc, like chaff
-   coming off a field rather than bubbles going straight up. */
-@keyframes farm-float-a {
-  0%        { transform: translate3d(0, 0, 0);          opacity: 0; }
-  12%       {                                           opacity: .26; }
-  50%       { transform: translate3d(3.5vw, -22vh, 0);  opacity: .20; }
-  88%       {                                           opacity: .12; }
-  100%      { transform: translate3d(8vw, -46vh, 0);    opacity: 0; }
-}
-@keyframes farm-float-b {
-  0%        { transform: translate3d(0, 0, 0);          opacity: 0; }
-  14%       {                                           opacity: .22; }
-  50%       { transform: translate3d(-3vw, -26vh, 0);   opacity: .16; }
-  86%       {                                           opacity: .10; }
-  100%      { transform: translate3d(-7vw, -52vh, 0);   opacity: 0; }
-}
-
-
-/* ── Pointer-reactive scene ───────────────────────────────────────────────────
-   hooks/usePointerScene.js publishes four variables on .farm-scene:
-     --farm-mx / --farm-my   -1 .. 1, measured from the centre
-     --farm-px / --farm-py   pixels, measured from the top-left
-   and sets data-pointer="on". Everything here is keyed off that attribute, so
-   a touch device or a reduced-motion machine gets the still scene rather than
-   one frozen at whatever angle the pointer last happened to be.
-
-   The defaults below matter: without them every calc() reads an undefined
-   variable and collapses the whole rule, which would take the layer's position
-   with it. */
+   Everything animates on transform and opacity only, nothing here is
+   focusable, and all of it stops for prefers-reduced-motion. */
+/* Layout comes from the utility classes on the element itself; this only adds
+   what they cannot express. NOT overflow:hidden — see the component. */
 .farm-stage {
-  --farm-mx: 0; --farm-my: 0; --farm-px: 50%; --farm-py: 50%;
-  /* `safe` matters here. A centred flex child that is TALLER than its
-     container overflows equally in both directions — and the overflow above
-     the top edge is unreachable, because you cannot scroll backwards past the
-     start of a scroll container. The card would be cut off at the top with no
-     way to get at it. `safe center` falls back to flex-start in exactly that
-     case, so the overflow all goes to the bottom where the scrollbar can
-     reach it.
-
-     Measured before this: at 800x520 the card ran 88px past the bottom and
-     the Sign In button was off-screen with the stage set to overflow:hidden.
-     The viewport is smaller than the window whenever DevTools is docked, so
-     this is not only a tiny-screen case. */
+  /* `safe center` so an over-tall card overflows DOWNWARD only, leaving the
+     top of it reachable. Plain `center` splits the overflow both ways and puts
+     half the card above the scroll origin. */
   align-items: safe center;
 }
 
-.farm-layer {
-  position: absolute;
-  inset: 0;
-  /* Long and heavily eased: the scene should feel like it has weight and is
-     following the cursor, not like it is pinned to it. */
-  transition: transform .9s cubic-bezier(.16,.8,.24,1);
-  will-change: transform;
-}
-
-/* Depth. The sky barely moves and the field moves most — that difference IS
-   the parallax; matching amounts would just slide the whole picture. */
-.farm-stage[data-pointer="on"] .farm-layer-sky {
-  transform: translate3d(calc(var(--farm-mx) * 14px), calc(var(--farm-my) * 9px), 0);
-}
-.farm-stage[data-pointer="on"] .farm-layer-motes {
-  transform: translate3d(calc(var(--farm-mx) * -22px), calc(var(--farm-my) * -12px), 0);
-}
-.farm-stage[data-pointer="on"] .farm-layer-hills {
-  transform: translate3d(calc(var(--farm-mx) * -26px), 0, 0);
-}
-/* The field leans as well as shifts, which is what sells it as a gust rather
-   than a slide. Pivoting at the bottom keeps the stalks rooted. */
-.farm-stage[data-pointer="on"] .farm-layer-field {
-  transform:
-    translate3d(calc(var(--farm-mx) * -40px), 0, 0)
-    skewX(calc(var(--farm-mx) * -2.2deg));
-  transform-origin: bottom center;
-}
-
-/* ── Cursor light ──
-   A soft pool of the theme's accent that follows the pointer. Rendered as a
-   background gradient on a full-bleed element rather than as a moving box, so
-   it never gets its own layout. */
-.farm-glow {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  transition: opacity .5s ease-out;
-  background: radial-gradient(
-    22rem 22rem at var(--farm-px) var(--farm-py),
-    var(--t-accent-from, #34d399) 0%,
-    transparent 62%);
-}
-.farm-stage[data-pointer="on"] .farm-glow { opacity: .085; }
-
-/* ── Seed burst on click ──
-   Six seeds thrown out from the click point on fixed angles, then gone. The
-   node is created and removed by the hook; this is only its look. */
-.farm-burst {
-  position: absolute;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  /* Above the card, so clicking a field still shows the burst. It cannot
-     intercept anything — pointer-events are off and it removes itself. */
-  z-index: 2;
-}
-.farm-burst i {
-  position: absolute;
-  left: -3px;
-  top: -3px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--t-accent-to, #6ee7b7);
-  /* rotate places the seed on its spoke, translate throws it outward: doing
-     both in one transform means one animated property per seed. */
-  animation: farm-seed .85s cubic-bezier(.2,.7,.3,1) forwards;
-}
-/* A ring that expands and fades under the seeds, so the click reads as an
-   impact rather than as six dots appearing. */
-.farm-burst::after {
-  content: "";
-  position: absolute;
-  left: -6px;
-  top: -6px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1.5px solid var(--t-accent-from, #34d399);
-  animation: farm-impact .7s cubic-bezier(.2,.7,.3,1) forwards;
-}
-
-@keyframes farm-seed {
-  from { transform: rotate(var(--a)) translateX(0)    scale(1);   opacity: .75; }
-  to   { transform: rotate(var(--a)) translateX(46px) scale(.25); opacity: 0; }
-}
-@keyframes farm-impact {
-  from { transform: scale(.4); opacity: .55; }
-  to   { transform: scale(4);  opacity: 0; }
-}
-
-/* ── Card tilt ──
-   Wraps the entry card. The tilt is tiny on purpose: this sits under a form,
-   and text that is visibly rotated is harder to read and to click accurately.
-   The tilt lives on this wrapper, never on the card, because the card runs its
-   own `anim-rise` entrance on `transform` and an element has only one. */
+/* The card sits above the backdrop and leans with the pointer. Pivoting with
+   perspective rather than translating is what reads as depth instead of
+   sliding. */
 .farm-tilt {
   position: relative;
   z-index: 1;
-  /* Full width, and a centring flex box of its own. Without this the tilt
-     wrapper is an auto-width flex item, so the card's `w-full` resolves
-     against the wrapper's own shrink-to-fit width instead of the stage — and
-     a `max-w-md` card came out 330px wide instead of 448. */
   width: 100%;
   display: flex;
   align-items: center;
@@ -645,307 +358,84 @@ input[type="search"]::-webkit-search-decoration {
     rotateY(calc(var(--farm-mx, 0) * 1.6deg))
     rotateX(calc(var(--farm-my, 0) * -1.2deg));
 }
-
-/* ── Scene cast ───────────────────────────────────────────────────────────────
-   Birds, turbines, butterflies, falling leaves, sun rays and a fence. Same
-   three rules as the rest of the scene: theme tokens only, transform/opacity
-   only, and nothing that can be clicked or announced.
-
-   --farm-gust (0..1, published by usePointerScene from pointer SPEED rather
-   than position) is the thread running through them: a quick sweep of the
-   mouse makes the leaves hurry, the wheat bend harder and the gust streak
-   flash. It decays on its own, so the field settles when you stop. */
-
-/* ── Sun rays ── */
-.farm-rays {
+.farm-scene {
   position: absolute;
-  top: 8%;
-  right: 12%;
-  width: 22rem;
-  height: 22rem;
-  border-radius: 50%;
-  opacity: .07;
-  /* A conic gradient with hard stops is a wheel of rays for the cost of one
-     background — the alternative is a dozen rotated elements. */
-  background: conic-gradient(
-    from 0deg,
-    var(--t-accent-to, #6ee7b7) 0deg 6deg, transparent 6deg 30deg,
-    var(--t-accent-to, #6ee7b7) 30deg 36deg, transparent 36deg 60deg,
-    var(--t-accent-to, #6ee7b7) 60deg 66deg, transparent 66deg 90deg,
-    var(--t-accent-to, #6ee7b7) 90deg 96deg, transparent 96deg 120deg,
-    var(--t-accent-to, #6ee7b7) 120deg 126deg, transparent 126deg 150deg,
-    var(--t-accent-to, #6ee7b7) 150deg 156deg, transparent 156deg 180deg,
-    var(--t-accent-to, #6ee7b7) 180deg 186deg, transparent 186deg 210deg,
-    var(--t-accent-to, #6ee7b7) 210deg 216deg, transparent 216deg 240deg,
-    var(--t-accent-to, #6ee7b7) 240deg 246deg, transparent 246deg 270deg,
-    var(--t-accent-to, #6ee7b7) 270deg 276deg, transparent 276deg 300deg,
-    var(--t-accent-to, #6ee7b7) 300deg 306deg, transparent 306deg 330deg,
-    var(--t-accent-to, #6ee7b7) 330deg 336deg, transparent 336deg 360deg);
-  /* Faded to nothing at the rim so the rays do not end in a hard circle. */
-  mask-image: radial-gradient(circle, #000 20%, transparent 70%);
-  -webkit-mask-image: radial-gradient(circle, #000 20%, transparent 70%);
-  animation: farm-rays-turn 120s linear infinite;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
 }
-@keyframes farm-rays-turn { to { transform: rotate(360deg); } }
-
-/* ── Birds ── */
-.farm-bird {
+/* The sky. A single gradient from dusk red through amber to the deep olive the
+   near hill resolves into, so the horizon needs no seam. */
+.farm-sky {
   position: absolute;
-  width: 2.5rem;
-  height: 1.25rem;
-  overflow: visible;
-  opacity: .22;
-  animation-name: farm-fly;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
+  inset: 0;
+  background: linear-gradient(180deg, #b85d3b 0%, #e07a5f 24%, #f4a261 52%, #f6bd60 72%, #283618 100%);
 }
-.farm-wing {
-  fill: none;
-  stroke: var(--t-text-primary, #d1fae5);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  transform-origin: 20px 11px;
-  animation: farm-flap 0.62s ease-in-out infinite;
-}
-/* The far wing beats a touch behind the near one, which is what stops the
-   bird looking like a pair of scissors. */
-.farm-wing-r { animation-delay: .06s; }
-
-.farm-bird-1 { top: 16%; animation-duration: 38s; }
-.farm-bird-2 { top: 19%; animation-duration: 38s; animation-delay: -1.6s; transform: scale(.78); }
-.farm-bird-3 { top: 13.5%; animation-duration: 38s; animation-delay: -3s; transform: scale(.66); }
-.farm-bird-4 { top: 30%; animation-duration: 52s; animation-delay: -20s; transform: scale(.55); opacity: .15; }
-
-@keyframes farm-fly {
-  0%   { transform: translate3d(-10vw, 0, 0); }
-  50%  { transform: translate3d(50vw, -3vh, 0); }
-  100% { transform: translate3d(112vw, 1vh, 0); }
-}
-@keyframes farm-flap {
-  0%, 100% { transform: rotate(0deg)   scaleY(1); }
-  50%      { transform: rotate(0deg)   scaleY(.28); }
-}
-
-/* ── Wind turbines ── */
-.farm-turbine {
+/* Oversized and anchored to the bottom: the parallax layers shift by up to a
+   couple of dozen pixels, and an exactly-sized SVG would show its edge. */
+.farm-sky-svg {
   position: absolute;
-  bottom: 30%;
-  width: 4.5rem;
-  height: 8.5rem;
-  overflow: visible;
-  opacity: .16;
+  inset: -1.5rem;
+  width: calc(100% + 3rem);
+  height: calc(100% + 3rem);
 }
-.farm-turbine-tower { fill: var(--t-text-primary, #d1fae5); }
-.farm-blade { fill: var(--t-text-primary, #d1fae5); }
-.farm-hub   { fill: var(--t-accent-to, #6ee7b7); }
-.farm-rotor {
-  transform-origin: 40px 40px;
-  animation: farm-spin-rotor 7s linear infinite;
-}
-/* A flick of the mouse speeds the rotors up. animation-duration cannot be
-   eased, so the gust adds an extra turn on top of the steady one instead —
-   which also means the blades never jump when the gust changes. */
-.farm-stage[data-pointer="on"] .farm-rotor {
-  transition: rotate .8s cubic-bezier(.16,.8,.24,1);
-  rotate: calc(var(--farm-gust, 0) * 90deg);
-}
-.farm-turbine-1 { left: 9%;  }
-.farm-turbine-2 { left: 21%; transform: scale(.72); bottom: 32%; opacity: .12; }
-.farm-turbine-3 { right: 16%; transform: scale(.86); bottom: 31%; opacity: .13; }
-.farm-turbine-2 .farm-rotor { animation-duration: 9.5s; }
-.farm-turbine-3 .farm-rotor { animation-duration: 6s; animation-direction: reverse; }
-@keyframes farm-spin-rotor { to { transform: rotate(360deg); } }
-
-/* ── Butterflies ──
-   These were 22px wide at 30% opacity, which on a dark field is invisible —
-   present in the DOM and absent from the page. Bigger, brighter, five of them,
-   and they drift towards the pointer. */
-.farm-butterfly {
+.farm-canvas {
   position: absolute;
-  width: 2.4rem;
-  height: 2.2rem;
-  opacity: .5;
-  animation-name: farm-flutter;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
-.farm-butterfly svg { width: 100%; height: 100%; overflow: visible; display: block; }
-
-.farm-bf-wing { fill: var(--t-accent-to, #6ee7b7); }
-/* The lower pair sits a shade darker, which is what gives the wing its fold
-   rather than reading as one flat blob. */
-.farm-bf-low  { fill: var(--t-accent-from, #34d399); opacity: .85; }
-.farm-bf-body { fill: var(--t-accent-from, #34d399); }
-.farm-bf-antenna {
-  fill: none;
-  stroke: var(--t-accent-from, #34d399);
-  stroke-width: 1.2;
-  stroke-linecap: round;
+/* ── Ambient motion ── */
+@keyframes farm-drift {
+  0%   { transform: translateX(-3.5%); }
+  50%  { transform: translateX(3.5%); }
+  100% { transform: translateX(-3.5%); }
 }
-
-/* Beating the pair towards the body is the beat seen from above, and is one
-   animated property for all four wings. */
-.farm-bf-wings {
-  transform-origin: 20px 18px;
-  animation: farm-bf-beat .26s ease-in-out infinite;
+@keyframes farm-sun-pulse {
+  0%, 100% { transform: scale(1);    opacity: .88; }
+  50%      { transform: scale(1.06); opacity: 1; }
 }
-@keyframes farm-bf-beat {
-  0%, 100% { transform: scaleX(1); }
-  50%      { transform: scaleX(.22); }
+.farm-drift-a { animation: farm-drift 26s ease-in-out infinite; }
+.farm-drift-b { animation: farm-drift 36s ease-in-out infinite reverse; }
+.farm-sun-pulse {
+  transform-origin: center;
+  animation: farm-sun-pulse 8s ease-in-out infinite;
 }
 
-/* Each one gets its own size, path, pace and pull, so they never move as a
-   group. --bf-pull is how strongly this one is drawn to the pointer. */
-.farm-bf-1 { left: 18%; bottom: 30%; animation-duration: 29s; --bf-pull: 46px; }
-.farm-bf-2 { left: 68%; bottom: 22%; animation-duration: 36s; animation-delay: -11s;
-             scale: .82; --bf-pull: 30px; animation-name: farm-flutter-b; }
-.farm-bf-3 { left: 41%; bottom: 38%; animation-duration: 24s; animation-delay: -6s;
-             scale: .7;  --bf-pull: 62px; opacity: .42; }
-.farm-bf-4 { left: 83%; bottom: 44%; animation-duration: 33s; animation-delay: -19s;
-             scale: .6;  --bf-pull: 24px; opacity: .36; animation-name: farm-flutter-b; }
-.farm-bf-5 { left: 8%;  bottom: 48%; animation-duration: 27s; animation-delay: -3s;
-             scale: .52; --bf-pull: 70px; opacity: .32; }
+/* ── Parallax ─────────────────────────────────────────────────────────────────
+   usePointerScene publishes --farm-mx / --farm-my (-1..1) on the stage and sets
+   data-pointer="on" once a real pointer has moved. Depth is expressed as how
+   far each band travels: the sun barely moves, the near hill moves most.
 
-/* Two wandering paths rather than one, offset per butterfly by the delays
-   above. A butterfly that retraced an identical route would read as a sprite
-   on a rail. */
-@keyframes farm-flutter {
-  0%   { transform: translate3d(0, 0, 0) rotate(0deg); }
-  20%  { transform: translate3d(7vw, -7vh, 0) rotate(8deg); }
-  40%  { transform: translate3d(2vw, -14vh, 0) rotate(-6deg); }
-  60%  { transform: translate3d(12vw, -9vh, 0) rotate(10deg); }
-  80%  { transform: translate3d(5vw, -3vh, 0) rotate(-4deg); }
-  100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+   Gated on the attribute so a touch device or a reduced-motion preference
+   leaves every layer exactly where it was authored. */
+.farm-layer {
+  will-change: transform;
+  transition: transform .45s cubic-bezier(.16,.8,.24,1);
 }
-@keyframes farm-flutter-b {
-  0%   { transform: translate3d(0, 0, 0) rotate(0deg); }
-  25%  { transform: translate3d(-9vw, -5vh, 0) rotate(-9deg); }
-  45%  { transform: translate3d(-3vw, -16vh, 0) rotate(7deg); }
-  70%  { transform: translate3d(-13vw, -10vh, 0) rotate(-11deg); }
-  88%  { transform: translate3d(-4vw, -2vh, 0) rotate(5deg); }
-  100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+.farm-stage[data-pointer="on"] .farm-layer-sun {
+  transform: translate3d(calc(var(--farm-mx, 0) * -6px), calc(var(--farm-my, 0) * -4px), 0);
 }
-
-/* ── Drawn to the pointer ──
-   `translate` is a property of its own, separate from `transform`, so this
-   composes with the flutter animation above instead of fighting it for the
-   single `transform` slot. That is the whole reason it is written this way.
-   The long easing means they drift after the cursor rather than snapping to
-   it, which is what makes them feel alive rather than dragged.
-   A gust scatters them: a flick of the mouse throws them off their line. */
-.farm-stage[data-pointer="on"] .farm-butterfly {
-  transition: translate 1.8s cubic-bezier(.16,.8,.24,1);
-  translate:
-    calc(var(--farm-mx) * var(--bf-pull, 40px) + var(--farm-gust, 0) * var(--bf-pull, 40px) * -0.6)
-    calc(var(--farm-my) * var(--bf-pull, 40px) * 0.7);
+.farm-stage[data-pointer="on"] .farm-layer-clouds {
+  transform: translate3d(calc(var(--farm-mx, 0) * -12px), calc(var(--farm-my, 0) * -6px), 0);
 }
-/* Wings beat harder when the air is moving. */
-.farm-stage[data-pointer="on"] .farm-bf-wings {
-  animation-duration: calc(.26s - var(--farm-gust, 0) * .1s);
-}
-
-/* ── Falling leaves ── */
-.farm-leaf-fall {
-  position: absolute;
-  width: 9px;
-  height: 13px;
-  background: var(--t-accent-from, #34d399);
-  /* A leaf is a circle pinched at two opposite corners. */
-  border-radius: 0 100% 0 100%;
-  opacity: .20;
-  animation-name: farm-fall;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-}
-.farm-leaf-fall-1 { left: 12%; top: -4%; animation-duration: 15s; }
-.farm-leaf-fall-2 { left: 29%; top: -8%; animation-duration: 19s; animation-delay: -6s; }
-.farm-leaf-fall-3 { left: 48%; top: -5%; animation-duration: 17s; animation-delay: -11s; }
-.farm-leaf-fall-4 { left: 66%; top: -9%; animation-duration: 21s; animation-delay: -3s; }
-.farm-leaf-fall-5 { left: 81%; top: -4%; animation-duration: 16s; animation-delay: -14s; }
-.farm-leaf-fall-6 { left: 93%; top: -7%; animation-duration: 23s; animation-delay: -8s; }
-/* Falling leaves tumble sideways as they drop; the horizontal swing is what
-   separates a leaf from a dropped stone. */
-@keyframes farm-fall {
-  0%   { transform: translate3d(0, -10vh, 0) rotate(0deg);    opacity: 0; }
-  10%  {                                                      opacity: .22; }
-  35%  { transform: translate3d(5vw, 22vh, 0) rotate(190deg); }
-  65%  { transform: translate3d(-3vw, 50vh, 0) rotate(380deg); }
-  90%  {                                                      opacity: .12; }
-  100% { transform: translate3d(4vw, 78vh, 0) rotate(640deg); opacity: 0; }
-}
-/* A gust hurries them along — a little scale is all it takes to read as
-   "caught by the wind" without restarting the animation. */
-.farm-stage[data-pointer="on"] .farm-leaf-fall {
-  transition: transform .5s ease-out;
-  scale: calc(1 + var(--farm-gust, 0) * .4);
-}
-
-/* ── Fence ── */
-.farm-fence {
-  position: absolute;
-  left: -2%;
-  right: -2%;
-  bottom: 9rem;
-  width: 104%;
-  height: 3.5rem;
-  opacity: .13;
-}
-.farm-fence-rail, .farm-fence-post {
-  stroke: var(--t-text-primary, #d1fae5);
-  stroke-width: 3;
-  stroke-linecap: round;
-  fill: none;
-}
-
-/* ── Parallax bands for the new layers ── */
-.farm-scene .farm-layer-ridge { transition: transform .9s cubic-bezier(.16,.8,.24,1); }
 .farm-stage[data-pointer="on"] .farm-layer-ridge {
-  transform: translate3d(calc(var(--farm-mx) * -18px), 0, 0);
+  transform: translate3d(calc(var(--farm-mx, 0) * -18px), 0, 0);
 }
-.farm-stage[data-pointer="on"] .farm-layer-fence {
-  transform: translate3d(calc(var(--farm-mx) * -32px), 0, 0);
+.farm-stage[data-pointer="on"] .farm-layer-terrace {
+  transform: translate3d(calc(var(--farm-mx, 0) * -26px), 0, 0);
 }
-
-/* ── Wheat parts around the cursor ──
-   Each row carries --row-pos, its own centre as -1..1 across the stage. The
-   bend is the SIGNED difference between the pointer and that position, so rows
-   left of the cursor lean left and rows right of it lean right: the field
-   parts around the pointer rather than all tipping the same way. Signed, and
-   not a distance, because CSS has no abs() in this Chromium — and the signed
-   version is the one that actually looks like wheat being pushed aside.
-   clamp() keeps a row at the far edge from folding over. */
-.farm-row {
-  transform-origin: bottom center;
-  transition: transform .7s cubic-bezier(.16,.8,.24,1);
-}
-.farm-stage[data-pointer="on"] .farm-row {
-  transform: skewX(clamp(-7deg,
-    calc((var(--farm-mx) - var(--row-pos, 0)) * (6deg + var(--farm-gust, 0) * 6deg)),
-    7deg));
+.farm-stage[data-pointer="on"] .farm-layer-near {
+  transform: translate3d(calc(var(--farm-mx, 0) * -36px), 0, 0);
 }
 
-/* The sprout that pushes up where you click, then withers. Shares the burst
-   node, so it is cleaned up by the same timer. */
-.farm-sprout {
-  position: absolute;
-  left: -7px;
-  bottom: 0;
-  width: 14px;
-  height: 22px;
-  /* Two leaves off a central stem, drawn as one mask so the sprout is a
-     single element rather than three. */
-  background: var(--t-accent-from, #34d399);
-  clip-path: polygon(
-    46% 100%, 46% 46%, 18% 30%, 6% 8%, 30% 16%, 46% 34%,
-    54% 34%, 70% 16%, 94% 8%, 82% 30%, 54% 46%, 54% 100%);
-  transform-origin: bottom center;
-  animation: farm-grow 1.1s cubic-bezier(.2,.8,.3,1) forwards;
-}
-@keyframes farm-grow {
-  0%   { transform: scale(0) rotate(-12deg);  opacity: 0; }
-  35%  { transform: scale(1.1) rotate(3deg);  opacity: .55; }
-  60%  { transform: scale(1) rotate(0deg);    opacity: .55; }
-  100% { transform: scale(1) rotate(0deg);    opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .farm-drift-a,
+  .farm-drift-b,
+  .farm-sun-pulse { animation: none !important; }
+  .farm-layer,
+  .farm-tilt { transition: none !important; transform: none !important; }
 }
 
 /* ── Dashboard ────────────────────────────────────────────────────────────────

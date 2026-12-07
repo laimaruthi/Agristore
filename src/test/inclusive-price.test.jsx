@@ -263,12 +263,12 @@ describe('cost fields have no checkbox at all', () => {
   const read = (p) => require('node:fs').readFileSync(
     require('node:path').resolve(__dirname, '../..', p), 'utf8');
 
-  it('every cost field is fixed to tax-inclusive', () => {
-    // A supplier's bill quotes one all-in figure, so the question had a
-    // standing answer and the checkbox was removed. What is STORED is
-    // unchanged — still the tax-exclusive base.
-    expect((read('src/pages/ItemsPage.jsx').match(/alwaysInclusive/g) || []).length).toBe(1);
-    expect((read('src/pages/PurchasesPage.jsx').match(/alwaysInclusive/g) || []).length).toBe(2);
+  it('every price field is fixed to tax-inclusive', () => {
+    // Shop prices and supplier bills are both quoted all-in, so the question
+    // had a standing answer everywhere and the checkbox was removed. What is
+    // STORED is unchanged — still the tax-exclusive base.
+    expect((read('src/pages/ItemsPage.jsx').match(/alwaysInclusive/g) || []).length).toBe(2);
+    expect((read('src/pages/PurchasesPage.jsx').match(/alwaysInclusive/g) || []).length).toBe(3);
   });
 
   it('leaves no cost checkbox or remembered setting behind', () => {
@@ -278,12 +278,12 @@ describe('cost fields have no checkbox at all', () => {
     }
   });
 
-  it('the sales price keeps its checkbox', () => {
-    // Shelf prices are not always quoted tax-inclusive, so that one is still
-    // a real question.
+  it('the sales price is inclusive as well', () => {
+    // Entering the shelf price and having tax added on top produced invoices
+    // for more than the price on the tag.
     const items = read('src/pages/ItemsPage.jsx');
     const sales = items.slice(items.indexOf('label="Sales Price (₹)"'), items.indexOf('label="Purchase Price (₹)"'));
-    expect(sales).not.toMatch(/alwaysInclusive/);
+    expect(sales).toMatch(/alwaysInclusive/);
   });
 });
 

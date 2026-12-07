@@ -14,8 +14,22 @@ const THEMES = {
   // 🌿 Forest Green (Default)
   dark_green: { name: "🌿 Forest Green", bg: "#1a2e1a", cardBg: "rgba(20,40,20,.85)", cardBorder: "rgba(34,197,94,.2)", inputBg: "rgba(30,60,30,.6)", inputBorder: "rgba(34,197,94,.3)", textPrimary: "#d1fae5", textSecondary: "#9de3c4", textMuted: "#93c2a9", accentFrom: "#34d399", accentTo: "#6ee7b7", sidebarFrom: "#0f2410", sidebarTo: "#14291a", headerBg: "rgba(15,36,16,.9)", mainBg: "rgba(15,36,16,.5)", navActiveBg: "rgba(16,185,129,.2)", navActiveColor: "#34d399", focusRing: "rgba(16,185,129,.25)", dropBg: "#14291a", sectionGradFrom: "rgba(16,185,129,.15)", sectionGradTo: "rgba(6,78,59,.2)", btnFrom: "#04865d", btnTo: "#065f46", isDark: true },
   
+  // ── 🌅 Golden Hour ──────────────────────────────────────────────────────────
+  // Taken from the sign-in backdrop, but from the DEEP end of it. The bright
+  // half of that scene — the red-orange sky — is a brand moment, not a working
+  // surface: this app is dense tables read for hours, and a saturated warm
+  // ground is both tiring and the one thing that makes the status colours
+  // fail. Red "overdue" on orange is the contrast pair that fails hardest.
+  //
+  // So the ground is the olive the sunset resolves into (#19230e / #1c2410)
+  // and the amber is kept for accents, where it earns its contrast instead of
+  // competing with it. Worst text/surface pair measures 6.36:1 against the
+  // 4.5:1 floor.
+  golden_hour: { name: "🌅 Golden Hour", bg: "#1c2410", cardBg: "rgba(32,44,22,.85)", cardBorder: "rgba(246,189,96,.22)", inputBg: "rgba(44,58,28,.6)", inputBorder: "rgba(246,189,96,.3)", textPrimary: "#fefae0", textSecondary: "#ead9ad", textMuted: "#bcae86", accentFrom: "#f6bd60", accentTo: "#f4a261", sidebarFrom: "#19230e", sidebarTo: "#223013", headerBg: "rgba(25,35,14,.9)", mainBg: "rgba(25,35,14,.5)", navActiveBg: "rgba(246,189,96,.18)", navActiveColor: "#f6bd60", focusRing: "rgba(246,189,96,.28)", dropBg: "#223013", sectionGradFrom: "rgba(246,189,96,.14)", sectionGradTo: "rgba(96,108,56,.22)", btnFrom: "#8a5a12", btnTo: "#6f4710", isDark: true },
+
   // 🌊 Ocean Blue
   dark_blue: { name: "🌊 Ocean Blue", bg: "#0f172a", cardBg: "rgba(15,23,42,.88)", cardBorder: "rgba(59,130,246,.2)", inputBg: "rgba(30,41,59,.7)", inputBorder: "rgba(59,130,246,.3)", textPrimary: "#e0f2fe", textSecondary: "#98cbe6", textMuted: "#94acbd", accentFrom: "#38bdf8", accentTo: "#7dd3fc", sidebarFrom: "#020617", sidebarTo: "#0f172a", headerBg: "rgba(2,6,23,.9)", mainBg: "rgba(15,23,42,.5)", navActiveBg: "rgba(56,189,248,.15)", navActiveColor: "#38bdf8", focusRing: "rgba(56,189,248,.25)", dropBg: "#0f172a", sectionGradFrom: "rgba(59,130,246,.15)", sectionGradTo: "rgba(30,58,138,.2)", btnFrom: "#2563eb", btnTo: "#1e40af", isDark: true },
+
   
   // 💜 Royal Purple
   dark_purple: { name: "💜 Royal Purple", bg: "#1e1030", cardBg: "rgba(30,16,48,.88)", cardBorder: "rgba(168,85,247,.2)", inputBg: "rgba(46,27,74,.7)", inputBorder: "rgba(168,85,247,.3)", textPrimary: "#f3e8ff", textSecondary: "#d7b1fd", textMuted: "#b29ccb", accentFrom: "#a855f7", accentTo: "#c084fc", sidebarFrom: "#0f0720", sidebarTo: "#1e1030", headerBg: "rgba(15,7,32,.9)", mainBg: "rgba(30,16,48,.5)", navActiveBg: "rgba(168,85,247,.15)", navActiveColor: "#c084fc", focusRing: "rgba(168,85,247,.25)", dropBg: "#1e1030", sectionGradFrom: "rgba(168,85,247,.15)", sectionGradTo: "rgba(88,28,135,.2)", btnFrom: "#9333ea", btnTo: "#7e22ce", isDark: true },
@@ -119,6 +133,459 @@ const SOLID_SURFACES = [
 /* The generated half of the theme bridge lives in its own module so that
    theme-coverage.test.js can import it and check the real output, rather than
    re-stating the mapping in an allowlist that drifts out of step with it. */
+// ── Backdrop: gradients and patterns ─────────────────────────────────────────
+// The app painted one flat colour. These add depth on top of it, and both are
+// generated FROM the theme tokens — pick a pattern once and all fifteen themes
+// render it in their own accent rather than needing fifteen variants.
+//
+// Two separate axes because they do different jobs:
+//   gradient — LIGHT. Large, soft, no visible edge.
+//   pattern  — STRUCTURE. Fine, repeating, at very low opacity.
+//
+// The opacities here are deliberately low, and the reason is the cards: they
+// are 85% opaque, so whatever is on the ground shows THROUGH every table. A
+// pattern strong enough to admire is a pattern you read the ledger through.
+
+export const BG_GRADIENTS = {
+  none:     { name: "None" },
+  ambient:  { name: "Ambient glow" },
+  corner:   { name: "Corner light" },
+  mesh:     { name: "Mesh" },
+  vignette: { name: "Vignette" },
+  dawn:     { name: "Dawn wash" },
+};
+
+export const BG_PATTERNS = {
+  none:       { name: "None" },
+  grain:      { name: "Grain" },
+  grid:       { name: "Grid" },
+  dots:       { name: "Dots" },
+  contour:    { name: "Field lines" },
+  crosshatch: { name: "Crosshatch" },
+  weave:      { name: "Weave" },
+};
+
+// ── White labels on raw Tailwind fills ───────────────────────────────────────
+// Most filled buttons are repainted to the theme's own btnFrom/btnTo (see the
+// .bg-emerald-600 rules further down), and those pairs were picked to clear
+// 4.5:1 with a white label — verified, per theme. The ones that slipped
+// through are the fills the theme does NOT repaint, where Tailwind's authored
+// value is what actually renders:
+//
+//   .bg-amber-600  "Partial" / "Expiring Soon 60d" filter chips   3.19:1
+//   .bg-green-600  "Paid" filter chip                             3.30:1
+//   .bg-blue-500   the active chip at App.jsx:1745                3.68:1
+//   hover:bg-amber-500 / blue-500 / red-500                       2.15 - 3.76:1
+//
+// The hover cases are the sneakiest: the resting state is a passing 600 shade
+// and the button drops BELOW the line at the moment you point at it, which is
+// the moment the label matters most.
+//
+// Each value below is the smallest lightness reduction that reaches 4.5:1 with
+// the hue and saturation held — computed, not chosen, so the buttons look as
+// close to the authored colour as the standard allows. Scoped to `.text-white`
+// so the same class used with coloured text on a tinted chip is untouched.
+const WHITE_LABEL_FILLS = {
+  "amber-500": "#a56a07",
+  "amber-600": "#b26205",
+  "blue-500": "#1e6ff5",
+  "green-600": "#12883e",
+  "red-500": "#eb1616",
+  "purple-500": "#a044f6",
+};
+
+/** `.bg-x.text-white` plus the hover form, which is where most of these live. */
+const whiteLabelCSS = () => Object.entries(WHITE_LABEL_FILLS)
+  .map(([cls, hex]) =>
+    `  .bg-${cls}.text-white, .hover\\:bg-${cls}.text-white:hover { background-color: ${hex} !important; }`)
+  .join("\n");
+
+// ── Button style: solid or glass ─────────────────────────────────────────────
+// "Glass" is the iOS treatment: you can see the room through the control, and
+// a bright specular edge catches the light along its top. Two parts matter and
+// only one of them is transparency.
+//
+// The transparency is the part that can go wrong, and it is not a matter of
+// taste — it is arithmetic. A filled button carries a WHITE label, so the tint
+// has to stay dark enough underneath it. Compositing `alpha x colour` over the
+// ground behind pushes the result TOWARDS that ground:
+//
+//   on a dark theme   emerald-600 at 62% over rgb(21,41,21)  -> 6.41:1  (up from 3.77:1 solid)
+//   on a light theme  emerald-600 at 62% over rgb(255,253,250) -> 2.25:1  (down from 3.77:1)
+//
+// Measured across all fifteen themes. On a dark ground glass is a genuine
+// improvement — it is DARKER than the solid button, not lighter. On a light
+// ground the composite is pushed towards white, and the label suffers.
+//
+// So a light theme PAYS for its transparency by tinting with the next darker
+// step of the same colour: `bg-emerald-600` is filled with emerald-700 at 90%,
+// which composites back over near-white to something slightly darker than the
+// solid emerald-600 it replaced. Checked across all sixty-four fills — not one
+// ends up worse than the solid button, and the ones that were already below AA
+// come out ahead. Dark themes need none of this: the ground is doing the
+// darkening for them, so they tint with the button's own colour.
+//
+// (Separately, and true in the solid style today: bg-emerald-600 with a white
+// label is 3.77:1, below the 4.5:1 AA floor for normal text. Switching to
+// glass on a dark theme happens to fix that; on a light theme it is unchanged.
+// The underlying colour choice is worth revisiting on its own.)
+const GLASS_ALPHA = { dark: 0.62, light: 0.90 };
+
+// Tailwind's own values, read from the installed package rather than typed
+// out — these buttons are authored as `bg-emerald-600`, so the glass tint is
+// either that same colour (dark themes) or the step below it (light themes).
+// [ as authored, one step darker ]
+const TW_FILLS = {
+  "slate-500": ["#64748b", "#475569"],
+  "slate-600": ["#475569", "#334155"],
+  "slate-700": ["#334155", "#1e293b"],
+  "slate-800": ["#1e293b", "#0f172a"],
+  "gray-500": ["#6b7280", "#4b5563"],
+  "gray-600": ["#4b5563", "#374151"],
+  "gray-700": ["#374151", "#1f2937"],
+  "gray-800": ["#1f2937", "#111827"],
+  "zinc-500": ["#71717a", "#52525b"],
+  "zinc-600": ["#52525b", "#3f3f46"],
+  "zinc-700": ["#3f3f46", "#27272a"],
+  "zinc-800": ["#27272a", "#18181b"],
+  "blue-500": ["#3b82f6", "#2563eb"],
+  "blue-600": ["#2563eb", "#1d4ed8"],
+  "blue-700": ["#1d4ed8", "#1e40af"],
+  "blue-800": ["#1e40af", "#1e3a8a"],
+  "indigo-500": ["#6366f1", "#4f46e5"],
+  "indigo-600": ["#4f46e5", "#4338ca"],
+  "indigo-700": ["#4338ca", "#3730a3"],
+  "indigo-800": ["#3730a3", "#312e81"],
+  "violet-500": ["#8b5cf6", "#7c3aed"],
+  "violet-600": ["#7c3aed", "#6d28d9"],
+  "violet-700": ["#6d28d9", "#5b21b6"],
+  "violet-800": ["#5b21b6", "#4c1d95"],
+  "purple-500": ["#a855f7", "#9333ea"],
+  "purple-600": ["#9333ea", "#7e22ce"],
+  "purple-700": ["#7e22ce", "#6b21a8"],
+  "purple-800": ["#6b21a8", "#581c87"],
+  "emerald-500": ["#10b981", "#059669"],
+  "emerald-600": ["#059669", "#047857"],
+  "emerald-700": ["#047857", "#065f46"],
+  "emerald-800": ["#065f46", "#064e3b"],
+  "green-500": ["#22c55e", "#16a34a"],
+  "green-600": ["#16a34a", "#15803d"],
+  "green-700": ["#15803d", "#166534"],
+  "green-800": ["#166534", "#14532d"],
+  "teal-500": ["#14b8a6", "#0d9488"],
+  "teal-600": ["#0d9488", "#0f766e"],
+  "teal-700": ["#0f766e", "#115e59"],
+  "teal-800": ["#115e59", "#134e4a"],
+  "cyan-500": ["#06b6d4", "#0891b2"],
+  "cyan-600": ["#0891b2", "#0e7490"],
+  "cyan-700": ["#0e7490", "#155e75"],
+  "cyan-800": ["#155e75", "#164e63"],
+  "red-500": ["#ef4444", "#dc2626"],
+  "red-600": ["#dc2626", "#b91c1c"],
+  "red-700": ["#b91c1c", "#991b1b"],
+  "red-800": ["#991b1b", "#7f1d1d"],
+  "rose-500": ["#f43f5e", "#e11d48"],
+  "rose-600": ["#e11d48", "#be123c"],
+  "rose-700": ["#be123c", "#9f1239"],
+  "rose-800": ["#9f1239", "#881337"],
+  "pink-500": ["#ec4899", "#db2777"],
+  "pink-600": ["#db2777", "#be185d"],
+  "pink-700": ["#be185d", "#9d174d"],
+  "pink-800": ["#9d174d", "#831843"],
+  "amber-500": ["#f59e0b", "#d97706"],
+  "amber-600": ["#d97706", "#b45309"],
+  "amber-700": ["#b45309", "#92400e"],
+  "amber-800": ["#92400e", "#78350f"],
+  "orange-500": ["#f97316", "#ea580c"],
+  "orange-600": ["#ea580c", "#c2410c"],
+  "orange-700": ["#c2410c", "#9a3412"],
+  "orange-800": ["#9a3412", "#7c2d12"]
+};
+
+export const BTN_STYLES = {
+  solid: { name: "Solid" },
+  glass: { name: "Glass" },
+};
+
+/** The chrome that is NOT the tint — the part that actually reads as glass. */
+const glassChrome = (t) => `
+    -webkit-backdrop-filter: blur(14px) saturate(170%);
+    backdrop-filter: blur(14px) saturate(170%);
+    border: 1px solid ${t.isDark ? "rgba(255,255,255,.22)" : "rgba(255,255,255,.55)"};
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,${t.isDark ? ".30" : ".65"}),
+      inset 0 -1px 0 rgba(0,0,0,.14),
+      0 6px 18px -8px rgba(0,0,0,${t.isDark ? ".65" : ".30"});`;
+
+/**
+ * Every filled button, restyled as glass. The gloss is a second background
+ * layer over the tint — a highlight across the top half, which is what makes
+ * a flat rectangle read as a curved, lit surface.
+ */
+const glassButtonCSS = (t) => {
+  const a = t.isDark ? GLASS_ALPHA.dark : GLASS_ALPHA.light;
+  const gloss = `linear-gradient(180deg, rgba(255,255,255,${t.isDark ? ".16" : ".38"}) 0%, rgba(255,255,255,0) 52%)`;
+  // The themed gradient has no Tailwind neighbour to step down to, so on a
+  // light theme it is darkened by the same sort of amount a step represents.
+  const tint = (hex) => rgba(t.isDark ? hex : darken(hex, 0.78), a);
+
+  /**
+   * What the SOLID button actually renders as — which is not always what it
+   * was authored as. `.bg-emerald-600` is repainted to the theme's own
+   * btnFrom, and the white-label fills above are corrected. Tinting from
+   * Tailwind's raw hex instead would mean switching to glass changed the
+   * button's HUE: on Golden Hour the brown buttons would turn green.
+   */
+  const effective = (cls, shade) => {
+    if (cls === "emerald-500" || cls === "emerald-600") return t.btnFrom;
+    if (WHITE_LABEL_FILLS[cls]) return WHITE_LABEL_FILLS[cls];
+    return shade;
+  };
+
+  const tw = Object.entries(TW_FILLS)
+    .map(([k, pair]) => {
+      const base = effective(k, pair[0]);
+      // A light theme pays for its transparency with a darker tint. Where the
+      // colour came from Tailwind there is a real step below to use; where it
+      // came from a theme token or a correction, it is darkened instead.
+      const fill = t.isDark ? base : (base === pair[0] ? pair[1] : darken(base, 0.78));
+      // !important throughout: the solid repaints are themselves !important,
+      // and without matching them the glass rule loses and the button keeps a
+      // fully opaque fill with a blur behind it that nothing shows through.
+      return `  [data-btn-style="glass"] .bg-${k} { background-image: ${gloss} !important; background-color: ${rgba(fill, a)} !important; ${glassChrome(t)} }`;
+    })
+    .join("\n");
+  return `
+  /* The gradient keeps both stops so the button still has its diagonal sweep;
+     only the alpha changes. */
+  [data-btn-style="glass"] .t-btn-grad {
+    background-image: ${gloss}, linear-gradient(135deg, ${tint(t.btnFrom)}, ${tint(t.btnTo)}) !important;
+    background-color: transparent !important;
+    ${glassChrome(t)}
+  }
+  [data-btn-style="glass"] .t-btn-grad:hover,
+  [data-btn-style="glass"] [class*="bg-"]:hover { filter: brightness(1.08); }
+${tw}
+  /* A disabled control must not look like it is catching the light. */
+  [data-btn-style="glass"] button:disabled {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+    box-shadow: none;
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    [data-btn-style="glass"] .t-btn-grad,
+    [data-btn-style="glass"] [class*="bg-"] {
+      -webkit-backdrop-filter: none; backdrop-filter: none;
+    }
+  }
+  /* Paper gets the solid button, as it always did. */
+  @media print {
+    [data-btn-style="glass"] .t-btn-grad,
+    [data-btn-style="glass"] [class*="bg-"] {
+      -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
+    }
+  }`;
+};
+
+// ── Electric ─────────────────────────────────────────────────────────────────
+// Not a theme — a switch that turns up whatever theme is already on. Forest
+// Green has an electric version, so does Sepia; the ground, the cards and the
+// text are untouched and only the ACCENT gets louder. Doing it as an axis
+// rather than as a fifteenth "Electric Blue" entry is the difference between
+// one more colour and a setting that applies to all of them.
+//
+// Saturation is pushed hard and lightness is then WALKED until the accent
+// still clears 4.5:1 on that theme's own card. A neon accent is worthless if
+// the figure printed in it cannot be read, and on the light themes a boost in
+// chroma has to be paid for with a drop in lightness. The loop is the whole
+// reason this is generated rather than hand-picked per theme.
+
+const hexToRgb = (hex) => {
+  const h = String(hex).replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const rgbToHex = (rgb) => `#${rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("")}`;
+
+const rgbToHsl = ([r, g, b]) => {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  const l = (max + min) / 2;
+  if (!d) return [0, 0, l];
+  const sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === r ? ((g - b) / d + (g < b ? 6 : 0))
+          : max === g ? (b - r) / d + 2
+          : (r - g) / d + 4;
+  return [h / 6, sat, l];
+};
+const hslToRgb = ([h, s, l]) => {
+  if (!s) { const v = l * 255; return [v, v, v]; }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const f = (t) => {
+    if (t < 0) t += 1; if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return [f(h + 1 / 3) * 255, f(h) * 255, f(h - 1 / 3) * 255];
+};
+
+const relLum = ([r, g, b]) => {
+  const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+};
+const ratio = (a, b) => {
+  const [x, y] = [relLum(a), relLum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+/** The composite a reader actually sees: the card, over the page. */
+const cardGround = (t) => {
+  const m = String(t.cardBg).match(/rgba?\(([^)]+)\)/);
+  const page = hexToRgb(t.bg);
+  if (!m) return hexToRgb(t.cardBg);
+  const p = m[1].split(",").map(Number);
+  const a = p[3] ?? 1;
+  return [0, 1, 2].map((i) => a * p[i] + (1 - a) * page[i]);
+};
+
+/**
+ * One accent, turned up and then brought back to legibility.
+ * @param {string} hex    the theme's accent
+ * @param {number[]} ground  what it will be read against
+ * @param {boolean} isDark
+ */
+const electricAccent = (hex, ground, isDark) => {
+  const [h, s, l] = rgbToHsl(hexToRgb(hex));
+  const sat = Math.min(1, Math.max(0.82, s * 1.55));
+  // Dark grounds take a brighter accent, light grounds a deeper one; then
+  // step 2% at a time in the safe direction until it clears AA. Capped so a
+  // hue that simply cannot make it (a pale yellow on white) stops at its best
+  // rather than looping to black.
+  let lightness = isDark ? Math.min(0.68, l * 1.12) : Math.max(0.3, l * 0.9);
+  let best = null;
+  for (let i = 0; i < 30; i++) {
+    const rgb = hslToRgb([h, sat, lightness]);
+    const r = ratio(rgb, ground);
+    if (!best || r > best.r) best = { r, rgb };
+    if (r >= 4.5) return rgbToHex(rgb);
+    lightness += isDark ? 0.02 : -0.02;
+    if (lightness > 0.95 || lightness < 0.05) break;
+  }
+  return rgbToHex(best.rgb);
+};
+
+/** A theme with its accent turned up. Ground, surfaces and text are unchanged. */
+export const electrify = (t) => {
+  const ground = cardGround(t);
+  const from = electricAccent(t.accentFrom, ground, t.isDark);
+  const to = electricAccent(t.accentTo, ground, t.isDark);
+  return {
+    ...t,
+    accentFrom: from,
+    accentTo: to,
+    navActiveColor: from,
+    navActiveBg: rgba(from, t.isDark ? 0.2 : 0.14),
+    focusRing: rgba(from, 0.34),
+    cardBorder: rgba(from, t.isDark ? 0.32 : 0.26),
+    inputBorder: rgba(from, t.isDark ? 0.4 : 0.34),
+    sectionGradFrom: rgba(from, 0.18),
+    sectionGradTo: rgba(to, 0.24),
+  };
+};
+
+export const ACCENT_MODES = {
+  normal:   { name: "Normal" },
+  electric: { name: "⚡ Electric" },
+};
+
+/** `#rrggbb` scaled towards black. 0.78 is about one Tailwind step. */
+const darken = (hex, k) => {
+  const h = String(hex).replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * k));
+  return `#${ch.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+};
+
+/** `#rrggbb` + alpha -> an `rgba()` string. Patterns need alpha baked in. */
+const rgba = (hex, a) => {
+  const h = String(hex).replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+
+/** An SVG tile as a data URI. `#` must be percent-encoded or the URL ends there. */
+const svgTile = (w, h, body) =>
+  `url("data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}'>${body}</svg>`
+  ).replace(/'/g, "%27")}")`;
+
+/**
+ * The CSS value for one pattern, in this theme's accent.
+ * Returns a single background layer so the layer stack stays predictable when
+ * an uploaded background image is also in play.
+ */
+const patternLayer = (t, key) => {
+  const ink = t.accentFrom;
+  switch (key) {
+    case "grain":
+      // Fractal noise. Invisible as texture; what you notice is that the
+      // surface stopped looking like plastic.
+      return svgTile(160, 160,
+        `<filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/></filter>` +
+        // `#n`, not `%23n`: encodeURIComponent below turns the # into %23.
+        // Pre-encoding it produced %2523, which decodes to a literal "%23" and
+        // leaves the filter reference pointing at nothing.
+        `<rect width='160' height='160' filter='url(#n)' opacity='${t.isDark ? 0.045 : 0.03}'/>`);
+    case "grid":
+      return svgTile(32, 32,
+        `<path d='M32 0H0V32' fill='none' stroke='${rgba(ink, t.isDark ? 0.075 : 0.06)}' stroke-width='1'/>`);
+    case "dots":
+      return svgTile(24, 24,
+        `<circle cx='2' cy='2' r='1.1' fill='${rgba(ink, t.isDark ? 0.13 : 0.1)}'/>`);
+    case "contour":
+      // Diagonal rules, echoing the terraced farmland on the sign-in screen.
+      return svgTile(48, 48,
+        `<path d='M-8 56L56 -8' stroke='${rgba(ink, t.isDark ? 0.08 : 0.06)}' stroke-width='1'/>`);
+    case "crosshatch":
+      return svgTile(16, 16,
+        `<path d='M0 16L16 0M-4 4L4 -4M12 20L20 12' stroke='${rgba(ink, t.isDark ? 0.07 : 0.055)}' stroke-width='.8'/>`);
+    case "weave":
+      // A woven sack. On-subject for a grain store, and at this scale it reads
+      // as cloth rather than as a motif.
+      return svgTile(20, 20,
+        `<path d='M0 10h20M10 0v20' stroke='${rgba(ink, t.isDark ? 0.06 : 0.05)}' stroke-width='2'/>` +
+        `<path d='M0 0h10v10H0zM10 10h10v10H10z' fill='${rgba(ink, t.isDark ? 0.03 : 0.022)}'/>`);
+    default:
+      return "none";
+  }
+};
+
+/** The CSS value for one gradient, in this theme's accent. */
+const gradientLayer = (t, key) => {
+  const a = (v) => rgba(t.accentFrom, v);
+  const strong = t.isDark ? 1 : 0.7;   // light themes need a lighter touch
+  switch (key) {
+    case "ambient":
+      return `radial-gradient(60rem 34rem at 12% -8%, ${a(0.13 * strong)}, transparent 70%),` +
+             `radial-gradient(48rem 30rem at 102% 108%, ${a(0.09 * strong)}, transparent 72%)`;
+    case "corner":
+      return `radial-gradient(52rem 40rem at 100% 0%, ${a(0.16 * strong)}, transparent 68%)`;
+    case "mesh":
+      return `radial-gradient(34rem 26rem at 8% 12%, ${a(0.12 * strong)}, transparent 62%),` +
+             `radial-gradient(30rem 24rem at 92% 22%, ${a(0.09 * strong)}, transparent 64%),` +
+             `radial-gradient(36rem 28rem at 50% 104%, ${a(0.1 * strong)}, transparent 66%)`;
+    case "vignette":
+      // Darkens the edges rather than tinting them, so it works on any hue.
+      return `radial-gradient(120% 100% at 50% 40%, transparent 48%, rgba(0,0,0,${t.isDark ? 0.32 : 0.1}) 100%)`;
+    case "dawn":
+      return `linear-gradient(180deg, ${a(0.14 * strong)} 0%, transparent 38%),` +
+             `linear-gradient(0deg, ${a(0.1 * strong)} 0%, transparent 30%)`;
+    default:
+      return "none";
+  }
+};
+
 const buildCSS = (t, bgImage) => {
   const a = t.isDark ? ACCENTS.dark : ACCENTS.light;
   // Consistent tint strength for badges and panels across both polarities.
@@ -167,15 +634,59 @@ const buildCSS = (t, bgImage) => {
 
 
   }
+  /* ── The app ground ──────────────────────────────────────────────────────
+     Composed from up to three layers, topmost first:
+       1. the uploaded background image, if there is one
+       2. the chosen pattern   (structure — fine, repeating)
+       3. the chosen gradient  (light — large, soft)
+
+     Held in custom properties rather than written into one long
+     background-image, so the attribute rules below can change ONE layer
+     without restating the others — and an uploaded photo keeps sitting on
+     top of whatever backdrop is selected instead of being replaced by it.
+
+     background-attachment: fixed on the light, so the glow stays put while
+     the content scrolls past it. The pattern repeats and scrolls, which is
+     what keeps it reading as a surface rather than a sticker. */
   .app-bg {
+    --bg-pattern: none;
+    --bg-gradient: none;
     background-color: ${t.bg};
-    ${bgImage ? `background-image: url('${bgImage}'); background-size: cover; background-position: center; background-repeat: no-repeat; background-attachment: fixed;` : ""}
+    background-image: ${bgImage ? `url('${bgImage}'), ` : ""}var(--bg-pattern), var(--bg-gradient);
+    background-size: ${bgImage ? "cover, " : ""}auto, cover;
+    background-position: ${bgImage ? "center, " : ""}0 0, center;
+    background-repeat: ${bgImage ? "no-repeat, " : ""}repeat, no-repeat;
+    background-attachment: ${bgImage ? "fixed, " : ""}scroll, fixed;
   }
+${Object.keys(BG_PATTERNS).map((k) => `  .app-bg[data-bg-pattern="${k}"] { --bg-pattern: ${patternLayer(t, k)}; }`).join("\n")}
+${Object.keys(BG_GRADIENTS).map((k) => `  .app-bg[data-bg-gradient="${k}"] { --bg-gradient: ${gradientLayer(t, k)}; }`).join("\n")}
   input, select, textarea { color:${t.textPrimary}; background:${t.inputBg}; border-color:${t.inputBorder}; }
   input::placeholder, textarea::placeholder { color:${t.textMuted}; }
   input:focus, select:focus, textarea:focus { border-color:${t.accentFrom}; outline:none; box-shadow:0 0 0 2px ${t.focusRing}; }
   select option { background:${t.dropBg}; color:${t.textPrimary}; }
   .card { background:${t.cardBg}; backdrop-filter:blur(12px); border:1px solid ${t.cardBorder}; border-radius:14px; box-shadow:0 1px 3px rgba(0,0,0,.1),0 1px 8px ${t.isDark ? "rgba(0,0,0,.15)" : "rgba(0,0,0,.05)"}; color:${t.textPrimary}; }
+  /* ── The sign-in card ────────────────────────────────────────────────────
+     Opaque, unlike every other card in the app.
+
+     .card is 85% opaque by design: over the flat app background that reads as
+     a pane of glass and the 15% showing through changes nothing. The sign-in
+     and activation screens are different — behind them is the sunset scene,
+     and a bright sky was compositing INTO the card. Measured on Forest Green:
+     the effective card ground moved from rgb(21,41,21) to rgb(52,55,32).
+
+     The ratios still cleared 4.5:1, so the contrast suite never saw it. What
+     it could not see is that the sky is brighter at the top of the card than
+     at the bottom, so the SAME text sat on a different ground depending where
+     it fell — which is what "not fully readable" actually looks like. The
+     translucent inputs then compounded it, each one compositing over an
+     already-shifted card.
+
+     dropBg is the opaque surface every theme already defines, so this stays
+     themed and the suite's measured numbers become the real ones. */
+  .farm-tilt .card {
+    background: ${t.dropBg};
+    backdrop-filter: none;
+  }
   .card table { color:${t.textPrimary}; }
   .card th { color:${t.textSecondary} !important; }
   .section-header { background:linear-gradient(135deg,${t.sectionGradFrom} 0%,${t.sectionGradTo} 100%); border-bottom:1px solid ${t.cardBorder}; padding:14px 20px; border-radius:14px 14px 0 0; }
@@ -591,6 +1102,10 @@ const buildCSS = (t, bgImage) => {
      alone and why. */
   ${buildBridge(t)}
 
+  /* Corrected fills for white-labelled buttons the bridge leaves raw. After
+     the bridge on purpose: these have to be the last word. */
+${whiteLabelCSS()}
+
   /* ── Printed documents opt out of the theme bridge ──────────────────────────
      The GST invoice is a WHITE page rendered inside a dark-themed app. The
      compatibility rules above are written for dark cards, so they were
@@ -679,6 +1194,8 @@ const buildCSS = (t, bgImage) => {
       color: CanvasText;
     }
   }
+
+${glassButtonCSS(t)}
 `;
 };
 

@@ -111,8 +111,6 @@ describe('bulk item entry carries the GST fields', () => {
 describe('bulk entry: the GST rate arriving after the price', () => {
   /** Fills row 1's name so the row is saved. */
   const nameRow = () => fireEvent.change(screen.getAllByPlaceholderText('Item name')[0], { target: { value: 'Urea 50kg' } });
-  const tickInclusive = () =>
-    fireEvent.click(screen.getByRole('checkbox', { name: /Prices below include GST/i }));
   const setGst = (v) =>
     fireEvent.change(screen.getAllByLabelText(/Total GST % for row 1/i)[0], { target: { value: v } });
   const save = () => fireEvent.click(screen.getByRole('button', { name: /Save \d+ Item/i }));
@@ -128,7 +126,6 @@ describe('bulk entry: the GST rate arriving after the price', () => {
     // every sale of that item and stock value is inflated.
     const { setItems } = renderItems();
     nameRow();
-    tickInclusive();
     fireEvent.change(costBox(), { target: { value: '118' } });   // cost typed first
     setGst('18');                                                 // rate chosen after
     save();
@@ -140,7 +137,6 @@ describe('bulk entry: the GST rate arriving after the price', () => {
   it('still re-derives the SALES price in the same situation', () => {
     const { setItems } = renderItems();
     nameRow();
-    tickInclusive();
     fireEvent.change(priceBox(), { target: { value: '118' } });
     setGst('18');
     save();
@@ -167,7 +163,6 @@ describe('bulk entry: the GST rate arriving after the price', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /add multiple/i }));
     fireEvent.change(screen.getAllByPlaceholderText('Item name')[0], { target: { value: 'DAP' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: /Prices below include GST/i }));
     fireEvent.change(screen.getAllByLabelText(/Price .*for row 1/i)[0], { target: { value: '118' } });
     fireEvent.change(screen.getAllByLabelText(/Purchase .*for row 1/i)[0], { target: { value: '118' } });
 
@@ -225,14 +220,22 @@ describe('the bulk cost column is always tax-inclusive', () => {
     expect(Number(savedRows(setItems)[0].purchasePrice)).toBeCloseTo(1000, 2);
   });
 
-  it('is unaffected by the sales-price checkbox', () => {
-    // Ticking it must change the PRICE column only.
+  it('has no inclusive/exclusive checkbox left to get wrong', () => {
+    // Both columns are fixed to tax-inclusive, so the checkbox had nothing to
+    // decide. It was also hiding a bug: the cost column already STORED as
+    // inclusive while still DISPLAYING gated on the checkbox, so typing 1180
+    // with it off showed 1000 back immediately.
+    renderItems();
+    const boxes = screen.queryAllByRole('checkbox');
+    expect(boxes.filter((b) => /include GST/i.test(b.getAttribute('aria-label') || b.closest('label')?.textContent || ''))).toHaveLength(0);
+  });
+
+  it('treats the SALES column as inclusive too', () => {
     const { setItems } = renderItems();
     fireEvent.change(screen.getAllByPlaceholderText('Item name')[0], { target: { value: 'Potash' } });
-    fireEvent.change(screen.getAllByLabelText(/Total GST % for row/)[0], { target: { value: '18' } });
-    fireEvent.change(screen.getAllByLabelText(/Purchase price for row/)[0], { target: { value: '1180' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: /Sales prices below include GST/i }));
+    fireEvent.change(screen.getAllByLabelText(/Total GST % for row/)[0], { target: { value: '20' } });
+    fireEvent.change(screen.getAllByLabelText(/^price for row 1/i)[0], { target: { value: '1200' } });
     fireEvent.click(screen.getByRole('button', { name: /Save 1 Items/i }));
-    expect(Number(savedRows(setItems)[0].purchasePrice)).toBeCloseTo(1000, 2);
+    expect(Number(savedRows(setItems)[0].price)).toBeCloseTo(1000, 2);
   });
 });
