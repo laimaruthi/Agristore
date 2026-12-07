@@ -308,7 +308,6 @@ export function ItemsPage({
   // column is switched for the whole batch — a sheet of price tags is all
   // MRPs or all base prices, rarely a mix. Rows still store the base in
   // `price`; `priceDraft` only holds what was typed.
-  const [bulkPriceIncl, setBulkPriceIncl] = useState(false);
   const [stockModal, setStockModal] = useState(null);
   const [batchModalItem, setBatchModalItem] = useState(null);
   const [stockDelta, setStockDelta] = useState("");
@@ -508,7 +507,7 @@ export function ItemsPage({
   }, [focusLastBulkRow, bulkRows.length]);
 
   const openAdd = () => { setForm(BLANK_ITEM()); setFormError(""); setModal("add"); };
-  const openBulk = () => { setBulkRows([BLANK_ITEM(), BLANK_ITEM(), BLANK_ITEM()]); setBulkNewCat(null); setBulkNewCatRow(null); setBulkPriceIncl(false); setBulkError(""); setModal("bulk"); };
+  const openBulk = () => { setBulkRows([BLANK_ITEM(), BLANK_ITEM(), BLANK_ITEM()]); setBulkNewCat(null); setBulkNewCatRow(null); setBulkError(""); setModal("bulk"); };
   const openEdit = (item) => {
     setSelected(item);
     setForm({
@@ -622,9 +621,11 @@ export function ItemsPage({
   // CGST/SGST rates the all-in figure is divided by.
   const bulkRowPriced = (row, draft) => {
     const typed = draft ?? row.priceDraft ?? row.price;
-    return bulkPriceIncl
-      ? { ...row, priceDraft: typed, price: String(round2(exclusiveFromInclusive(typed, row.cgst, row.sgst))) }
-      : { ...row, priceDraft: typed, price: String(typed) };
+    return {
+      ...row,
+      priceDraft: typed,
+      price: String(round2(exclusiveFromInclusive(typed, row.cgst, row.sgst))),
+    };
   };
 
   // The same thing for the cost price, which is also stored net of GST because
@@ -642,19 +643,6 @@ export function ItemsPage({
       purchaseDraft: typed,
       purchasePrice: String(round2(exclusiveFromInclusive(typed, row.cgst, row.sgst))),
     };
-  };
-
-  // Flip the whole Price column. Each row's figure is carried across rather
-  // than cleared, so ₹100 base reads as ₹118 inclusive and nothing is lost.
-  const toggleBulkIncl = (on) => {
-    setBulkRows((p) => p.map((r) => ({
-      ...r,
-      priceDraft: String(on ? round2(inclusiveFromExclusive(r.price, r.cgst, r.sgst)) : round2(num(r.price))),
-      // The cost column does not follow this checkbox, so its draft stays the
-      // all-in figure either way.
-      purchaseDraft: String(round2(inclusiveFromExclusive(r.purchasePrice, r.cgst, r.sgst))),
-    })));
-    setBulkPriceIncl(on);
   };
 
   /**
@@ -1059,6 +1047,7 @@ export function ItemsPage({
                 onChange={(v) => { setForm((p) => ({ ...p, price: v })); setFormError(""); }}
                 cgst={form.cgst}
                 sgst={form.sgst}
+                alwaysInclusive
               />
               {/* COGS is computed from this figure, so it is stored net of GST
                   like every other price. */}
@@ -1164,18 +1153,6 @@ export function ItemsPage({
                 <Btn size="sm" variant="secondary" onClick={() => { setBulkNewCat(null); setBulkNewCatRow(null); }}>✕</Btn>
               </div>
             )}
-            <label className="flex items-center gap-2 cursor-pointer select-none w-fit">
-              <input
-                type="checkbox"
-                checked={bulkPriceIncl}
-                disabled={!canEditPrice}
-                onChange={(e) => toggleBulkIncl(e.target.checked)}
-                className="accent-emerald-500 w-3.5 h-3.5"
-              />
-              <span className="text-xs text-emerald-400/70">
-                Sales prices below include GST — the base price is worked out per row
-              </span>
-            </label>
             {/* The GST slabs, offered as a datalist rather than a fixed select:
                 the five standard rates are one click away, and a rate that is
                 not one of them can still simply be typed. */}
@@ -1187,7 +1164,7 @@ export function ItemsPage({
                 <thead className="thead-sticky">
                   <tr>
                     {["Name *", "Category", "GST %", "HSN", "Unit",
-                      bulkPriceIncl ? "Price (incl. GST)" : "Price",
+                      "Price (incl. GST)",
                       "Disc%", "Stock", "Min", "Purchase ₹ (incl. GST)", "Expiry", ""].map((h) => (
                       <th key={h} className="text-left px-2 py-2 text-xs font-bold t-muted whitespace-nowrap">{h}</th>
                     ))}
@@ -1315,7 +1292,7 @@ export function ItemsPage({
                             <input
                               type="number"
                               disabled={k === "price" && !canEditPrice}
-                              value={k === "price" && bulkPriceIncl ? (row.priceDraft ?? row.price) : row[k]}
+                              value={k === "price" ? (row.priceDraft ?? row.price) : row[k]}
                               onChange={(e) => {
                                 const v = e.target.value;
                                 setBulkRows((p) => p.map((r, i) => {
@@ -1328,7 +1305,7 @@ export function ItemsPage({
                               placeholder="0"
                               aria-label={`${k} for row ${idx + 1}`}
                             />
-                            {k === "price" && bulkPriceIncl && gstRate(row.cgst, row.sgst) > 0 && (
+                            {k === "price" && gstRate(row.cgst, row.sgst) > 0 && (
                               <div className="text-[10px] t-muted mt-0.5 whitespace-nowrap">
                                 base {fmtCurrency(row.price)}
                               </div>
@@ -1344,7 +1321,7 @@ export function ItemsPage({
                         <input
                           type="number"
                           disabled={!canEditPrice}
-                          value={bulkPriceIncl ? (row.purchaseDraft ?? row.purchasePrice) : row.purchasePrice}
+                          value={row.purchaseDraft ?? row.purchasePrice}
                           onChange={(e) => {
                             const v = e.target.value;
                             setBulkRows((p) => p.map((r, i) => i === idx ? bulkRowCosted(r, v) : r));
@@ -1353,7 +1330,7 @@ export function ItemsPage({
                           placeholder="0"
                           aria-label={`Purchase price for row ${idx + 1}`}
                         />
-                        {bulkPriceIncl && gstRate(row.cgst, row.sgst) > 0 && num(row.purchasePrice) > 0 && (
+                        {gstRate(row.cgst, row.sgst) > 0 && num(row.purchasePrice) > 0 && (
                           <div className="text-[10px] t-muted mt-0.5 whitespace-nowrap">
                             base {fmtCurrency(row.purchasePrice)}
                           </div>

@@ -275,6 +275,23 @@ function activateLicense(licenseKey, storeName) {
 }
 
 /**
+ * What to CALL this licence. Keys signed before the plan field existed carry
+ * no name, so one is derived from the span they were issued for — which is all
+ * the information those keys ever contained.
+ */
+function planName(payload) {
+  if (payload && payload.plan) return payload.plan;
+  if (!payload || !payload.expiryDate) return 'Lifetime';
+  const days = Math.ceil((new Date(payload.expiryDate) - new Date(payload.createdAt || Date.now())) / 86400000);
+  if (!Number.isFinite(days)) return 'Limited';
+  if (days <= 14) return `Trial (${days} days)`;
+  if (days <= 31) return 'Monthly';
+  if (days <= 186) return 'Half-yearly';
+  if (days <= 400) return 'Annual';
+  return `${days} days`;
+}
+
+/**
  * Check if current installation has valid license
  */
 function checkLicense() {
@@ -302,7 +319,7 @@ function checkLicense() {
     if (!licenseInfo.token) {
       if (licenseInfo.licenseKey && licenseInfo.machineId === currentMachineId) {
         if (licenseInfo.expiryDate && new Date(licenseInfo.expiryDate) < new Date()) {
-          return { valid: false, status: 'expired', machineId: currentMachineId, message: 'License has expired. Please renew.' };
+          return { valid: false, status: 'expired', machineId: currentMachineId, expiryDate: licenseInfo.expiryDate, message: 'License has expired. Please renew.' };
         }
         return { valid: true, status: 'active', licenseInfo: { ...licenseInfo, legacy: true }, machineId: currentMachineId };
       }
@@ -346,7 +363,9 @@ function checkLicense() {
         return {
           valid: false,
           status: 'expired',
+          plan: planName(payload),
           machineId: currentMachineId,
+          expiryDate: payload.expiryDate,
           message: 'License has expired. Please renew.'
         };
       }
@@ -355,6 +374,8 @@ function checkLicense() {
     return {
       valid: true,
       status: 'active',
+      plan: planName(payload),
+      expiryDate: payload.expiryDate || null,
       licenseInfo: { ...licenseInfo, storeName: payload.storeName || licenseInfo.storeName },
       machineId: currentMachineId
     };
@@ -406,6 +427,7 @@ function generateKeyForCustomer() {
 }
 
 module.exports = {
+  planName,
   getMachineId,
   verifyToken,
   activateLicense,

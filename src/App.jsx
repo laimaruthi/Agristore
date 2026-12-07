@@ -24,7 +24,7 @@ import DisplayDock from "./components/DisplayDock";
 // Themes and the stylesheet built from them live in utils/theme.js — see the
 // note there on why. This import is now the only place that knows the palette
 // list: the picker takes it straight from here via the display dock.
-import { THEMES, buildCSS } from "./utils/theme";
+import { THEMES, buildCSS, electrify } from "./utils/theme";
 import { NewInvoiceButton, AlertsBell, GlobalSearch } from "./components/HeaderTools";
 
 // ── ✅ Import Page Components (Extracted Modules) ─────────────────────────────
@@ -2289,11 +2289,27 @@ export default function App() {
   // changes rather than on every keystroke that re-renders App — and because
   // the result is referentially stable, React leaves the <style> text node
   // alone too.
+  // Backdrop choice. Absent means "none", so every existing install keeps the
+  // flat ground it has until someone picks otherwise.
+  const bgPattern = storeInfo?.bgPattern || "none";
+  const bgGradient = storeInfo?.bgGradient || "none";
+  // On <html>, not on .app-bg: dialogs and toasts render through a portal into
+  // document.body, so a flag scoped to the app subtree would leave every
+  // button inside a modal on the old style.
+  const btnStyle = storeInfo?.btnStyle || "solid";
+  useEffect(() => {
+    document.documentElement.setAttribute("data-btn-style", btnStyle);
+  }, [btnStyle]);
+
   const themeKey = storeInfo?.theme;
-  const themeCss = useMemo(
-    () => buildCSS(THEMES[themeKey] || THEMES.dark_green, bgImageLocal),
-    [themeKey, bgImageLocal]
-  );
+  // Electric is an axis over the theme, not a theme of its own: the chosen
+  // theme is transformed before the stylesheet is built, so every rule picks
+  // up the louder accent without a second set of overrides to keep in step.
+  const accentMode = storeInfo?.accentMode || "normal";
+  const themeCss = useMemo(() => {
+    const base = THEMES[themeKey] || THEMES.dark_green;
+    return buildCSS(accentMode === "electric" ? electrify(base) : base, bgImageLocal);
+  }, [themeKey, accentMode, bgImageLocal]);
 
   // ✅ Loading timeout state
   const [loadingTimeout, setLoadingTimeout] = useState(false);
@@ -2356,7 +2372,7 @@ export default function App() {
           </div>
         }
       >
-        <LicenseActivationPage onActivated={handleLicenseActivated} />
+        <LicenseActivationPage onActivated={handleLicenseActivated} status={licenseStatus} />
       </React.Suspense>
       </>
     );
@@ -2377,7 +2393,7 @@ export default function App() {
       <style>{themeCss}</style>
       {!isOnline && <OfflineBanner pendingChanges={pendingChanges} />}
       {isSyncing && <SyncingIndicator />}
-      <div className="min-h-screen flex items-center justify-center app-bg relative overflow-hidden">
+      <div className="min-h-screen flex items-center justify-center app-bg relative overflow-hidden" data-bg-pattern={bgPattern} data-bg-gradient={bgGradient}>
         <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
           <span className="aurora-blob aurora-a" />
           <span className="aurora-blob aurora-b" />
@@ -2595,7 +2611,7 @@ export default function App() {
       <SkipLink targetId="main-content" />
       {!isOnline && <OfflineBanner pendingChanges={pendingChanges} />}
       {isSyncing && <SyncingIndicator />}
-      <div className="flex min-h-screen app-bg">
+      <div className="flex min-h-screen app-bg" data-bg-pattern={bgPattern} data-bg-gradient={bgGradient}>
         <Sidebar page={page} setPage={setPage} user={currentUser} storeInfo={storeInfo} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
         {/* min-w-0 is load-bearing. A flex item defaults to min-width:auto, which
             means it refuses to shrink below its own content's min-content width
@@ -2669,6 +2685,14 @@ export default function App() {
         themes={THEMES}
         currentTheme={storeInfo?.theme || "dark_green"}
         onPickTheme={(key) => setStoreInfo((prev) => ({ ...(prev || {}), theme: key }))}
+        bgPattern={bgPattern}
+        bgGradient={bgGradient}
+        onPickPattern={(key) => setStoreInfo((prev) => ({ ...(prev || {}), bgPattern: key }))}
+        onPickGradient={(key) => setStoreInfo((prev) => ({ ...(prev || {}), bgGradient: key }))}
+        btnStyle={btnStyle}
+        onPickBtnStyle={(key) => setStoreInfo((prev) => ({ ...(prev || {}), btnStyle: key }))}
+        accentMode={accentMode}
+        onPickAccentMode={(key) => setStoreInfo((prev) => ({ ...(prev || {}), accentMode: key }))}
       />
       <UpdateNotification />
     </ToastProvider>

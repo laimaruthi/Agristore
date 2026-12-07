@@ -42,7 +42,10 @@ describe('DisplayDock', () => {
     render(<DisplayDock themes={THEMES} currentTheme="dark_blue" onPickTheme={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: /display settings/i }));
 
-    const swatches = screen.getAllByRole('radio');
+    // Scoped to the theme group: the dock also carries backdrop and
+    // button-style radiogroups, and an unscoped count would silently track
+    // whatever else gets added rather than asserting every theme is offered.
+    const swatches = screen.getAllByRole('radio').filter((b) => b.closest('[aria-label="Theme"]'));
     expect(swatches).toHaveLength(Object.keys(THEMES).length);
     // The active theme is announced, not just outlined — the outline is drawn
     // in the theme's own colours and can be very low contrast on its own.
