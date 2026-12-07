@@ -36,6 +36,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   
   // SQLite Database operations (only works on Windows builds)
   db: USE_SQLITE ? {
+    // Why the database is or is not usable, including its path. The renderer
+    // reads this to put a real reason on the "could not be opened" screen
+    // rather than quietly switching to a substitute store.
+    status: () => ipcRenderer.invoke('db-status'),
+    // Re-attempt the real initialisation, so "Try again" can recover without
+    // the shop having to restart the computer.
+    reinit: () => ipcRenderer.invoke('db-reinit'),
     getAll: (tableName) => ipcRenderer.invoke('db-get-all', tableName),
     get: (tableName, id) => ipcRenderer.invoke('db-get', tableName, id),
     put: (tableName, data) => ipcRenderer.invoke('db-put', tableName, data),

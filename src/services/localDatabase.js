@@ -559,6 +559,81 @@ class IndexedDBStore {
   }
 }
 
+// ── When SQLite will not open ────────────────────────────────────────────────
+// This used to fall through to IndexedDB and carry on. The log line called it
+// "to prevent data loss"; it caused the opposite.
+//
+// In the desktop app the shop's records live in agristore.db and nowhere else.
+// IndexedDB is a DIFFERENT, usually empty store. Swapping to it silently means
+// the shop opens showing no customers, no items and no invoices — which looks
+// exactly like every record having been destroyed — and then every sale typed
+// in afterwards is written somewhere nobody will ever read. The real file is
+// sitting on disk, intact, the whole time.
+//
+// Observed, not theorised: a native-module mismatch produced
+// "❌ SQLite initialization failed, falling back to IndexedDB", after which the
+// app started normally and presented a working Store Settings. Nothing on
+// screen said the database had not opened. On a shop's Windows machine the
+// same thing follows a bad update, an antivirus quarantine, a locked file or a
+// permissions change.
+//
+// So the desktop app now REFUSES to open on a substitute store. The failure is
+// shown, with its reason, and nothing is written until it is resolved. A hard
+// stop loses nothing; the silent swap could lose a day's trading.
+export class StorageUnavailableError extends Error {
+  constructor(detail, status) {
+    super('The shop database could not be opened.');
+    this.name = 'StorageUnavailableError';
+    this.detail = detail || null;
+    this.dbPath = status?.dbPath || null;
+  }
+}
+
+// The one way past it, and only ever by an explicit, informed choice: a
+// machine that has genuinely been running on IndexedDB all along still needs
+// to reach the records it does have. Never set automatically.
+let degradedAccepted = false;
+export function acceptDegradedStorage() {
+  degradedAccepted = true;
+  dbInstance = null;      // re-resolve, this time taking IndexedDB
+}
+export function isDegradedStorage() {
+  return degradedAccepted;
+}
+
+/** True when this is the desktop app, whatever state SQLite is in. */
+const inElectron = () => typeof window !== 'undefined' && window.electronAPI?.isElectron === true;
+
+/**
+ * Can the shop's real database be opened? Called once at startup so the
+ * failure is reported on a screen of its own, rather than surfacing as a dozen
+ * empty tables.
+ */
+export async function probeStorage() {
+  if (!inElectron()) return { ok: true, mode: 'browser' };
+  try {
+    await getDatabase();
+    return { ok: true, mode: degradedAccepted ? 'degraded' : 'sqlite' };
+  } catch (err) {
+    if (err instanceof StorageUnavailableError) {
+      return { ok: false, detail: err.detail, dbPath: err.dbPath };
+    }
+    throw err;
+  }
+}
+
+/**
+ * Ask the main process to re-run the real database initialisation, then probe
+ * again. This is what "Try again" calls: re-probing alone would only re-read a
+ * flag that main sets once at startup, so somebody who had just fixed the
+ * cause would still be told to restart.
+ */
+export async function retryStorage() {
+  dbInstance = null;
+  try { await window.electronAPI?.db?.reinit?.(); } catch (_) { /* the probe below reports it */ }
+  return probeStorage();
+}
+
 // Singleton instance
 let dbInstance = null;
 
@@ -567,18 +642,24 @@ export async function getDatabase() {
     let usingIndexedDbFallback = false;
 
     // Try SQLite first when running in Electron
-    if (useSQLite()) {
+    if (useSQLite() && !degradedAccepted) {
       try {
         console.log('🗄️ Trying SQLite database (Electron)...');
         const sqlite = new SQLiteStore();
         await sqlite.init(); // probes IPC; throws if main can't load better-sqlite3
         dbInstance = sqlite;
       } catch (err) {
-        console.warn('⚠️ SQLite unavailable, falling back to IndexedDB to prevent data loss:', err?.message || err);
-        dbInstance = new IndexedDBStore();
-        await dbInstance.init();
-        usingIndexedDbFallback = true;
+        // Ask the main process WHY, so the screen can say something useful.
+        let status = null;
+        try { status = await window.electronAPI?.db?.status?.(); } catch (_) { /* reporting only */ }
+        console.error('❌ SQLite unavailable — refusing to open on a substitute store:', err?.message || err);
+        throw new StorageUnavailableError(status?.error || err?.message || String(err), status);
       }
+    } else if (inElectron() && degradedAccepted) {
+      console.warn('⚠️ Opening on local browser storage by explicit choice — the shop database is NOT loaded.');
+      dbInstance = new IndexedDBStore();
+      await dbInstance.init();
+      usingIndexedDbFallback = true;
     } else {
       console.log('🗄️ Using IndexedDB (Browser fallback)');
       dbInstance = new IndexedDBStore();

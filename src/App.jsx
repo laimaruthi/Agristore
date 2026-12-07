@@ -37,6 +37,8 @@ import PurchasesPage from "./pages/PurchasesPage";
 import UsersPage from "./pages/UsersPage";
 import LoginPage from "./pages/LoginPage";
 import LicenseExpiryBanner from "./components/LicenseExpiryBanner";
+import StorageUnavailableScreen from "./components/StorageUnavailableScreen";
+import { probeStorage, retryStorage, acceptDegradedStorage } from "./services/localDatabase";
 import { expiryWarning } from "./utils/licenseWarning";
 import Sidebar from "./pages/Sidebar";
 import StoreSettingsPage from "./pages/StoreSettingsPage";
@@ -1952,6 +1954,11 @@ const LicenseActivationPage = React.lazy(() => import('./pages/LicenseActivation
 export default function App() {
   // ✅ LICENSE STATE - Check license before anything else
   const [licenseStatus, setLicenseStatus] = useState(null);
+  // Null until the check has run. Set only when the shop's real database
+  // cannot be opened — see services/localDatabase.getDatabase().
+  const [storageError, setStorageError] = useState(null);
+  // Bumped by "Try again", which re-runs the probe.
+  const [storageProbeNonce, setStorageProbeNonce] = useState(0);
   const [licenseChecked, setLicenseChecked] = useState(false);
   
   // ✅ Firebase Auth state — survives page refresh via onAuthStateChanged
@@ -1992,6 +1999,19 @@ export default function App() {
   // Background image stored separately in localStorage (never in Firestore)
   const [bgImageLocal, setBgImageLocal] = useState(() => localStorage.getItem("bgImage_store") || "");
   
+  // Can the shop's database actually be opened? Checked once, up front, so a
+  // failure is reported on a screen of its own instead of arriving as a dozen
+  // empty tables that look like deleted records.
+  useEffect(() => {
+    let cancelled = false;
+    probeStorage()
+      .then((r) => { if (!cancelled && !r.ok) setStorageError(r); })
+      .catch((err) => {
+        if (!cancelled) setStorageError({ ok: false, detail: err?.message || String(err), dbPath: null });
+      });
+    return () => { cancelled = true; };
+  }, [storageProbeNonce]);
+
   // ✅ CHECK LICENSE on app start (Electron only)
   useEffect(() => {
     const checkLicense = async () => {
@@ -2361,6 +2381,31 @@ export default function App() {
   const isAuthLoading = !authReady || (currentUser && currentUser.role === "_pending" && !loadingTimeout);
   const isLoading = isLicenseLoading || isAuthLoading || !minLoadingElapsed;
   
+  // Ahead of everything else that touches data — the licence screen is fine
+  // without a database, but signing in is not: users are read from it, so a
+  // failure here would otherwise show as "wrong password".
+  if (storageError) {
+    return (
+      <>
+        <style>{themeCss}</style>
+        <StorageUnavailableScreen
+          detail={storageError.detail}
+          dbPath={storageError.dbPath}
+          onRetry={async () => {
+            const r = await retryStorage();
+            if (r.ok) { setStorageError(null); setStorageProbeNonce((n) => n + 1); }
+            else setStorageError(r);
+          }}
+          onContinueDegraded={() => {
+            acceptDegradedStorage();
+            setStorageError(null);
+            setStorageProbeNonce((n) => n + 1);
+          }}
+        />
+      </>
+    );
+  }
+
   // ✅ LICENSE CHECK - Show activation page if not licensed
   if (licenseChecked && licenseStatus && !licenseStatus.valid) {
     return (

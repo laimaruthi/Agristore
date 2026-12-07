@@ -8,11 +8,17 @@ const { autoUpdater } = require('electron-updater');
 // Try to load SQLite - may fail on some systems
 let sqliteDB = null;
 let useSQLite = false;
+// Why SQLite is unavailable, if it is. This used to be logged and dropped,
+// which meant the renderer could tell only THAT the database was missing and
+// never why — so the one screen a shopkeeper would see had nothing useful to
+// read out to support. See 'db-status' below.
+let sqliteError = null;
 try {
   sqliteDB = require('./database.cjs');
   useSQLite = true;
 } catch (err) {
-  console.warn('⚠️ SQLite not available, will use IndexedDB:', err.message);
+  sqliteError = err.message;
+  console.warn('⚠️ SQLite not available:', err.message);
 }
 
 let mainWindow;
@@ -36,11 +42,17 @@ function createWindow() {
         console.warn('⚠️ Auto-backup init failed:', e.message);
       }
     } catch (err) {
-      console.error('❌ SQLite initialization failed, falling back to IndexedDB:', err.message);
+      // NOT a fallback any more. The renderer refuses to open the shop on a
+      // substitute store, because an empty IndexedDB looks exactly like a shop
+      // whose records have vanished — and anything typed into it is written
+      // somewhere nobody will ever look. The window still opens, to show the
+      // error. See localDatabase.getDatabase().
+      sqliteError = err.message;
+      console.error('❌ SQLite initialization failed:', err.message);
       useSQLite = false;
     }
   } else {
-    console.log('📦 Using IndexedDB (SQLite not available)');
+    console.log('📦 SQLite unavailable:', sqliteError || 'module not loaded');
   }
 
   mainWindow = new BrowserWindow({
@@ -246,6 +258,37 @@ ipcMain.handle('get-app-info', () => ({
   platform: process.platform,
   useSQLite: useSQLite
 }));
+
+// Why the database is or is not usable. The renderer shows this verbatim on
+// the "database could not be opened" screen, including the path, because that
+// is what makes the problem diagnosable from the shop floor.
+// "Try again" on the error screen. Without this the button could only re-probe
+// a flag that is set once, at window creation — so a shopkeeper who fixed the
+// actual cause (closed the other program holding the file, restored the
+// folder's permissions, let the antivirus release it) still had to be told to
+// restart. This re-runs the real initialisation.
+ipcMain.handle('db-reinit', () => {
+  if (!sqliteDB) return { ok: false, error: sqliteError || 'SQLite module not loaded' };
+  try {
+    sqliteDB.initDatabase();
+    useSQLite = true;
+    sqliteError = null;
+    try { autoBackup.init(sqliteDB); } catch (e) { console.warn('⚠️ Auto-backup init failed:', e.message); }
+    console.log('✅ SQLite database ready (after retry)');
+    return { ok: true };
+  } catch (err) {
+    sqliteError = err.message;
+    useSQLite = false;
+    console.error('❌ SQLite retry failed:', err.message);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('db-status', () => {
+  let dbPath = null;
+  try { dbPath = sqliteDB && sqliteDB.getDatabasePath ? sqliteDB.getDatabasePath() : null; } catch (_) { /* reporting only */ }
+  return { ok: !!useSQLite && !!sqliteDB, error: sqliteError, dbPath };
+});
 
 // ========================================
 // SQLite Database IPC Handlers
