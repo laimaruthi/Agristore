@@ -376,6 +376,9 @@ function checkLicense() {
       status: 'active',
       plan: planName(payload),
       expiryDate: payload.expiryDate || null,
+      // The full term, so the expiry warning can scale its notice period: a
+      // week's warning on a ten-day trial is most of the trial.
+      issuedAt: payload.createdAt || null,
       licenseInfo: { ...licenseInfo, storeName: payload.storeName || licenseInfo.storeName },
       machineId: currentMachineId
     };

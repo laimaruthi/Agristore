@@ -2,23 +2,31 @@
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 
-// Mock localStorage
-const localStorageMock = {
-  getItem: vi.fn(),
-  setItem: vi.fn(),
-  removeItem: vi.fn(),
-  clear: vi.fn(),
+// ── Web storage ───────────────────────────────────────────────────────────────
+// These used to be bare vi.fn()s: every setItem went nowhere and every getItem
+// answered undefined. Anything that WRITES a preference and READS IT BACK —
+// "Remember me", the text-size control, a banner dismissed for the day — was
+// therefore testable only in the direction of "was setItem called", and a
+// feature that stored the wrong key, or never read it, passed just the same.
+//
+// They are still spies, so `expect(localStorage.setItem).toHaveBeenCalledWith(...)`
+// keeps working; they are now spies over a real in-memory store, so round
+// trips behave like the browser — including returning null, not undefined,
+// for a key that was never set.
+const webStorage = () => {
+  const store = new Map();
+  return {
+    getItem: vi.fn((k) => (store.has(String(k)) ? store.get(String(k)) : null)),
+    setItem: vi.fn((k, v) => { store.set(String(k), String(v)); }),
+    removeItem: vi.fn((k) => { store.delete(String(k)); }),
+    clear: vi.fn(() => store.clear()),
+    key: vi.fn((i) => [...store.keys()][i] ?? null),
+    get length() { return store.size; },
+  };
 };
-global.localStorage = localStorageMock;
 
-// Mock sessionStorage
-const sessionStorageMock = {
-  getItem: vi.fn(),
-  setItem: vi.fn(),
-  removeItem: vi.fn(),
-  clear: vi.fn(),
-};
-global.sessionStorage = sessionStorageMock;
+global.localStorage = webStorage();
+global.sessionStorage = webStorage();
 
 // Mock window.matchMedia
 Object.defineProperty(window, 'matchMedia', {

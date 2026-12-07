@@ -36,6 +36,8 @@ import InvoicesPage from "./pages/InvoicesPage";
 import PurchasesPage from "./pages/PurchasesPage";
 import UsersPage from "./pages/UsersPage";
 import LoginPage from "./pages/LoginPage";
+import LicenseExpiryBanner from "./components/LicenseExpiryBanner";
+import { expiryWarning } from "./utils/licenseWarning";
 import Sidebar from "./pages/Sidebar";
 import StoreSettingsPage from "./pages/StoreSettingsPage";
 import ReportsPage from "./pages/ReportsPage";
@@ -2301,6 +2303,11 @@ export default function App() {
     document.documentElement.setAttribute("data-btn-style", btnStyle);
   }, [btnStyle]);
 
+  // Recomputed per render rather than on a timer: the app is open all day at
+  // a counter, and a banner that was decided at launch would still say "in 3
+  // days" on the morning it expires.
+  const licenseWarning = useMemo(() => expiryWarning(licenseStatus), [licenseStatus]);
+
   const themeKey = storeInfo?.theme;
   // Electric is an axis over the theme, not a theme of its own: the chosen
   // theme is transformed before the stylesheet is built, so every rule picks
@@ -2664,6 +2671,9 @@ export default function App() {
               <AccountMenu user={currentUser} page={page} setPage={setPage} onLogout={handleLogout} />
             </div>
           </header>
+          {/* Directly under the header, so it is the first thing on every page
+              but does not occupy a slot in the fixed chrome. */}
+          <LicenseExpiryBanner warning={licenseWarning} />
           {/* The `key` is what makes this a page TRANSITION rather than a
               one-off entrance: changing it tears down the old subtree and
               mounts a new one, so the CSS animation re-runs on every
