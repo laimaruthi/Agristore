@@ -18,7 +18,7 @@ export const useSQLite = () => {
 // ========================================
 // SQLite Store (for Electron desktop app)
 // ========================================
-class SQLiteStore {
+export class SQLiteStore {
   constructor() {
     this.api = null;
   }
@@ -201,7 +201,7 @@ class SQLiteStore {
 // ========================================
 // IndexedDB Store (fallback for browser)
 // ========================================
-class IndexedDBStore {
+export class IndexedDBStore {
   constructor() {
     this.dbName = 'AgriStoreDB';
     this.version = 6;

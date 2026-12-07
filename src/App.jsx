@@ -38,6 +38,10 @@ import UsersPage from "./pages/UsersPage";
 import LoginPage from "./pages/LoginPage";
 import LicenseExpiryBanner from "./components/LicenseExpiryBanner";
 import StorageUnavailableScreen from "./components/StorageUnavailableScreen";
+import StrandedRecordsScreen from "./components/StrandedRecordsScreen";
+import { findStrandedRecords, importStrandedRecords } from "./services/storageRecovery";
+
+const STRANDED_SKIP_KEY = "agristore_stranded_skipped";
 import { probeStorage, retryStorage, acceptDegradedStorage } from "./services/localDatabase";
 import { expiryWarning } from "./utils/licenseWarning";
 import Sidebar from "./pages/Sidebar";
@@ -1959,6 +1963,13 @@ export default function App() {
   const [storageError, setStorageError] = useState(null);
   // Bumped by "Try again", which re-runs the probe.
   const [storageProbeNonce, setStorageProbeNonce] = useState(0);
+  // The other half of the same problem: SQLite opens fine and is EMPTY while
+  // the shop's records sit in the IndexedDB store an older silent fallback
+  // wrote them to. The app cannot notice that by itself — the database did
+  // open — so it is looked for explicitly.
+  const [stranded, setStranded] = useState(null);
+  const [strandedBusy, setStrandedBusy] = useState(false);
+  const [strandedError, setStrandedError] = useState(null);
   const [licenseChecked, setLicenseChecked] = useState(false);
   
   // ✅ Firebase Auth state — survives page refresh via onAuthStateChanged
@@ -2011,6 +2022,25 @@ export default function App() {
       });
     return () => { cancelled = true; };
   }, [storageProbeNonce]);
+
+  // Runs after the storage probe has passed, because a failed database is the
+  // other screen's business and two explanations at once help nobody.
+  useEffect(() => {
+    if (storageError) return undefined;
+    // "Not now" is remembered for the day, like the licence banner: a prompt
+    // about missing records should come back, but not three times an hour.
+    try {
+      const skipped = localStorage.getItem(STRANDED_SKIP_KEY);
+      const today = new Date().toISOString().slice(0, 10);
+      if (skipped === today) return undefined;
+    } catch { /* storage denied: just show it */ }
+
+    let cancelled = false;
+    findStrandedRecords()
+      .then((found) => { if (!cancelled && found) setStranded(found); })
+      .catch((err) => console.error('Stranded-record check failed:', err));
+    return () => { cancelled = true; };
+  }, [storageError, storageProbeNonce]);
 
   // ✅ CHECK LICENSE on app start (Electron only)
   useEffect(() => {
@@ -2400,6 +2430,45 @@ export default function App() {
             acceptDegradedStorage();
             setStorageError(null);
             setStorageProbeNonce((n) => n + 1);
+          }}
+        />
+      </>
+    );
+  }
+
+  // Before sign-in, like the storage screen: the user list is one of the
+  // things that can be stranded, so a shop whose only admin is in the old
+  // store would otherwise be unable to log in and reach this.
+  if (stranded) {
+    return (
+      <>
+        <style>{themeCss}</style>
+        <StrandedRecordsScreen
+          found={stranded}
+          busy={strandedBusy}
+          error={strandedError}
+          onImport={async () => {
+            setStrandedBusy(true);
+            setStrandedError(null);
+            try {
+              const result = await importStrandedRecords(stranded);
+              if (result.ok) {
+                // Reload rather than patch state: every hook read an empty
+                // table on the way in, and they are the things that would
+                // write it back.
+                window.location.reload();
+              } else {
+                setStrandedError(Object.entries(result.failed).map(([t, m]) => `${t}: ${m}`).join('; '));
+              }
+            } catch (err) {
+              setStrandedError(err?.message || String(err));
+            } finally {
+              setStrandedBusy(false);
+            }
+          }}
+          onSkip={() => {
+            try { localStorage.setItem(STRANDED_SKIP_KEY, new Date().toISOString().slice(0, 10)); } catch { /* fine */ }
+            setStranded(null);
           }}
         />
       </>
