@@ -2,6 +2,7 @@
  * Store Settings Page - Store info, themes, backups, Google Drive sync
  */
 import { useState, useRef, useEffect, useMemo } from "react";
+import LicenseRenewal from '../components/LicenseRenewal';
 import { beginBulkWrite, endBulkWrite } from "../services/dataHooks";
 import { Modal, Btn, Input, useToast } from "../components/UIComponents";
 import { today, exportCSV } from "../utils/helpers";
@@ -34,7 +35,9 @@ function StoreSettingsPage({
   recordGDriveError,
   getGDriveBackupStats,
   GDRIVE_RATE_LIMIT,
-  LocalBackupSection
+  LocalBackupSection,
+  licenseStatus,
+  onLicenseRenewed
 }) {
   const [form, setForm] = useState(() => {
     const bgFromStorage = localStorage.getItem("bgImage_store") || "";
@@ -725,6 +728,16 @@ function StoreSettingsPage({
             </Modal>
           )}
 
+
+          {/* ── Licence ──────────────────────────────────────────────────
+              Above the backup section because it is the thing with a deadline
+              on it. Store Settings is manager-only, which is the right gate:
+              a renewal key is a commercial document, not a counter task. */}
+          <LicenseRenewal
+            status={licenseStatus}
+            onRenewed={onLicenseRenewed}
+            storeName={storeInfo?.name}
+          />
 
           {/* ✅ Local Backup Section - Always available */}
           <LocalBackupSection 

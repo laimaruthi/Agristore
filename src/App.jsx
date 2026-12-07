@@ -2308,6 +2308,17 @@ export default function App() {
   // days" on the morning it expires.
   const licenseWarning = useMemo(() => expiryWarning(licenseStatus), [licenseStatus]);
 
+  // Re-read the licence after a renewal, so the expiry banner and the figures
+  // in Store Settings stop showing the key that was just replaced.
+  const refreshLicense = useCallback(async () => {
+    if (!window.electronAPI?.license?.check) return;
+    try {
+      setLicenseStatus(await window.electronAPI.license.check());
+    } catch (err) {
+      console.error('License re-check error:', err);
+    }
+  }, []);
+
   const themeKey = storeInfo?.theme;
   // Electric is an axis over the theme, not a theme of its own: the chosen
   // theme is transformed before the stylesheet is built, so every rule picks
@@ -2503,7 +2514,9 @@ export default function App() {
   // palette list directly, so Store Settings has no use for it.
   const settingsProps = {
     ...props,
-    LocalBackupSection
+    LocalBackupSection,
+    licenseStatus,
+    onLicenseRenewed: refreshLicense
   };
 
   // Which dashboard layout to mount. Set in Store Settings -> Look & feel.
