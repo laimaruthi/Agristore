@@ -664,7 +664,7 @@ export function CustomersPage({
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex gap-1.5 flex-wrap">
+                        <div className="flex gap-1.5 flex-nowrap">
                           {totalDue > 0 && canEdit && (
                             <button onClick={() => setQuickPayCustomer(c)} className="px-3 py-1.5 rounded-xl text-xs font-bold text-white shadow-md inline-flex items-center gap-1.5" style={{ background:"linear-gradient(135deg,#f59e0b,#d97706)" }}>💵 Pay</button>
                           )}

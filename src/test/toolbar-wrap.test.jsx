@@ -22,11 +22,14 @@ describe("a button in a tight row", () => {
     expect(screen.getByRole("button").className).toMatch(/\bwhitespace-nowrap\b/);
   });
 
-  it("refuses to shrink below its own content", () => {
-    // Without this the nowrap above just overflows instead of wrapping —
-    // the label stays on one line but spills out of the button.
+  it("is NOT made rigid, which would wreck the table action columns", () => {
+    // nowrap already stops the crushing: a flex item's automatic minimum size
+    // is its min-content width, which with nowrap is the whole label.
+    // Adding shrink-0 on top was redundant here and actively harmful — every
+    // ACTIONS column narrowed from 224px to 114px and its five buttons landed
+    // on five separate lines, turning 91px invoice rows into 231px ones.
     render(<Btn size="sm">⬇ Download PDF</Btn>);
-    expect(screen.getByRole("button").className).toMatch(/\bshrink-0\b/);
+    expect(screen.getByRole("button").className).not.toMatch(/\bshrink-0\b/);
   });
 
   it("still lays its icon beside the text", () => {
@@ -58,5 +61,25 @@ describe("the document toolbars", () => {
     for (const file of ["src/pages/InvoicesPage.jsx", "src/pages/PurchasesPage.jsx"]) {
       expect(source(file), file).toMatch(/className="flex flex-wrap gap-2 items-center"/);
     }
+  });
+});
+
+describe("the ACTIONS column in a list", () => {
+  const source = (p) => require("fs").readFileSync(p, "utf8");
+  const LISTS = [
+    "src/pages/InvoicesPage.jsx",
+    "src/pages/ItemsPage.jsx",
+    "src/pages/PurchasesPage.jsx",
+    "src/pages/CustomersPage.jsx",
+  ];
+
+  it.each(LISTS)("%s keeps its row of buttons on one line", (file) => {
+    // This column is the narrowest in a wide table, so letting it wrap put
+    // every button on its own row. Measured before: Items 199px rows for five
+    // 30px buttons, Purchase History 197px, Customers 127px, Invoices 195px.
+    // After: 81px, 55px, 73px and 69px, one row of buttons each.
+    const src = source(file);
+    expect(src, "actions row must not wrap").toContain('className="flex gap-1.5 flex-nowrap"');
+    expect(src, "the wrapping version must be gone").not.toContain('className="flex gap-1.5 flex-wrap"');
   });
 });

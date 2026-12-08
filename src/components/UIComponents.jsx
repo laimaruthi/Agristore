@@ -177,11 +177,18 @@ export function SelectField({ label, options, id, ...props }) {
 // `...rest` forwards aria-label, title, data-* and friends. Without it they
 // were dropped, leaving every icon-only Btn in the app with no accessible name.
 export function Btn({ children, onClick, variant = "primary", size = "md", disabled, className = "", type = "button", ...rest }) {
-  // whitespace-nowrap and shrink-0: in a flex row with no room, a button was
-  // squeezed below its own content width and its label wrapped — "Download
-  // PDF" over two lines, and "Simple" broken into four, one letter per line.
-  // A button should keep its size and let the ROW wrap instead.
-  const base = "rounded-xl font-semibold transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0";
+  // whitespace-nowrap, and deliberately NOT shrink-0. In a flex row with no
+  // room a button was squeezed below its own content width and its label
+  // wrapped — "Download PDF" over two lines, "Simple" broken into four, one
+  // letter per line. nowrap alone fixes that: a flex item's automatic minimum
+  // size is its min-content width, and with nowrap that is the whole label,
+  // so it cannot be squeezed any further.
+  //
+  // shrink-0 was added here too at first and was both redundant and harmful:
+  // it made every button in a table's ACTIONS column rigid, the column
+  // narrowed from 224px to 114px, and five buttons landed on five separate
+  // lines — turning 91px invoice rows into 231px ones.
+  const base = "rounded-xl font-semibold transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 inline-flex items-center justify-center gap-1.5 whitespace-nowrap";
   // `xs` existed at one call site (the backup table's Restore button) but not
   // here, so sz["xs"] was undefined and the literal string "undefined" went
   // into the class list. The button rendered with NO padding and NO font size,
