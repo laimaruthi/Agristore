@@ -1206,3 +1206,172 @@ input[type="search"]::-webkit-search-decoration {
 @media print {
   .cta-attention::after { display: none; }
 }
+
+/* ── Row action buttons ──────────────────────────────────────────────────────
+   View / download / share / edit / delete, in every list's ACTIONS column.
+
+   The constraint that decides the whole design: there are twenty-five rows on
+   a page and five buttons in each, so a hundred and twenty-five of these are
+   on screen at once. Nothing here may move on its own. Ambient motion that
+   looks like polish on one button is a flickering wall on a hundred, and the
+   eye cannot pick a target out of it.
+
+   So the motion is entirely a response to the pointer, and it is cheap:
+   transform and opacity only, both compositor properties, so a hundred idle
+   buttons cost nothing and the one under the cursor does not trigger layout.
+
+     hover  — lifts a pixel and a half and casts a short shadow, which reads
+              as "this one", and brightens its edge to the theme accent.
+     press  — drops back and shrinks slightly, so the click lands physically,
+              with a ripple opening out from the middle underneath it.
+     focus  — the same lift for the keyboard, since a focus ring alone is easy
+              to lose in a dense table. */
+.row-actions button {
+  position: relative;
+  overflow: hidden;              /* keeps the ripple inside the pill */
+  isolation: isolate;
+  transition:
+    transform .16s cubic-bezier(.2, .9, .3, 1.2),
+    box-shadow .2s ease,
+    border-color .2s ease;
+}
+
+.row-actions button:hover:not(:disabled),
+.row-actions button:focus-visible:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow: 0 4px 10px -4px rgba(0, 0, 0, .55);
+  border-color: var(--t-accent-from);
+}
+
+.row-actions button:active:not(:disabled) {
+  transform: translateY(0) scale(.95);
+  transition-duration: .06s;     /* the press has to feel immediate */
+}
+
+/* The ripple. currentColor so it belongs to whatever variant it is on — the
+   delete button ripples red without a second rule. */
+.row-actions button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle at center, currentColor 0%, transparent 62%);
+  opacity: 0;
+  transform: scale(.35);
+  pointer-events: none;
+}
+
+.row-actions button:active:not(:disabled)::after {
+  animation: row-action-ripple .45s ease-out;
+}
+
+@keyframes row-action-ripple {
+  0%   { opacity: .28; transform: scale(.35); }
+  100% { opacity: 0;   transform: scale(1.7); }
+}
+
+/* A disabled action is not offering anything. */
+.row-actions button:disabled { transform: none; box-shadow: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .row-actions button { transition: border-color .2s ease; }
+  .row-actions button:hover:not(:disabled),
+  .row-actions button:focus-visible:not(:disabled) { transform: none; }
+  .row-actions button:active:not(:disabled) { transform: none; }
+  .row-actions button:active:not(:disabled)::after { animation: none; }
+}
+
+@media print {
+  .row-actions button::after { display: none; }
+}
+
+/* ── Summary tiles ───────────────────────────────────────────────────────────
+   The figures that open every list page, and the Dashboard's counts.
+
+   Unlike the row actions these are few — four to six, once at the top — and
+   they are the first thing read on arriving at a page. So they get an
+   entrance: the row assembles left to right, each tile a beat behind the one
+   before, which draws the eye along the figures in the order they are meant
+   to be read instead of presenting six at once.
+
+   It runs ONCE, on arrival. Nothing here loops: a figure that pulses is a
+   figure you stop trusting.
+
+   animation-fill-mode is `backwards`, deliberately. With `forwards` the final
+   keyframe keeps applying after the animation ends, and its `transform: none`
+   then outranks the hover rule below — the tiles would arrive correctly and
+   then refuse to lift for the rest of the session. `backwards` covers the
+   delay and then hands the element back to its normal styles. */
+@keyframes stat-tile-in {
+  from { opacity: 0; transform: translateY(10px) scale(.985); }
+  to   { opacity: 1; transform: none; }
+}
+
+.cv-metric {
+  animation: stat-tile-in .42s cubic-bezier(.22, .9, .3, 1) backwards;
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+
+/* The stagger. Written as nth-child rather than an inline delay per tile so
+   the strip's markup stays free of presentation. Six covers every page; a
+   seventh would simply arrive with the sixth. */
+.cv-metric:nth-child(1) { animation-delay: 0ms; }
+.cv-metric:nth-child(2) { animation-delay: 55ms; }
+.cv-metric:nth-child(3) { animation-delay: 110ms; }
+.cv-metric:nth-child(4) { animation-delay: 165ms; }
+.cv-metric:nth-child(5) { animation-delay: 220ms; }
+.cv-metric:nth-child(6) { animation-delay: 275ms; }
+
+/* ── Glow, and where it is allowed ─────────────────────────────────────────
+   Asked whether these should glow or bloom. On every tile, no — and this
+   component's own rule says why: a tile that needs attention gets a BORDER,
+   not a fill, because one filled tile among outlined ones reads as urgent.
+   Glow is the same channel. Light six tiles and the one that matters stops
+   standing out; the signal is spent on decoration.
+
+   So glow is kept for two jobs that actually mean something:
+     • a bloom under the pointer, which is feedback, lasts as long as you
+       hover and is on exactly one tile at a time; and
+     • a steady halo on a tile that is flagging something — stock running
+       out, money overdue — which is a signal, so it is stronger, and STATIC.
+       A figure that pulses is a figure you stop trusting, and an alarm that
+       never stops is one people learn to ignore. */
+/* A LIFT IS A PROMISE. These tiles are plain divs — no onClick, no role, no
+   tabIndex — so raising them under the pointer offers a click that is not
+   there, and the Dashboard's counts, which ARE buttons, already lift. The
+   distinction has to survive, so an informational tile only brightens: the
+   edge picks up the accent and the figure sits a touch clearer. Nothing
+   moves, and nothing suggests pressing it. */
+.cv-metric:hover {
+  border-color: var(--t-accent-from);
+  box-shadow: 0 0 0 1px var(--t-accent-from);
+}
+
+/* An alert tile keeps its own warning colour — the colour IS the message, and
+   swapping it for the accent on hover would quietly delete it. */
+/* RED, matching the border this tile already carries further up. A red edge
+   with an amber halo would be two different alarms on one tile. */
+.cv-metric.is-alert {
+  box-shadow: 0 0 14px -6px var(--t-accent-red);
+}
+.cv-metric.is-alert:hover {
+  border-color: var(--t-accent-red);
+  box-shadow:
+    0 0 0 1px var(--t-accent-red),
+    0 0 20px -5px var(--t-accent-red);
+}
+
+/* The Dashboard's counts already stagger themselves with an inline delay per
+   tile, so there is nothing to add here — a nth-child rule would be dead CSS
+   that an inline style outranks anyway. */
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-metric { animation: none; }
+  .kpi-tile { animation: none !important; opacity: 1; }
+}
+
+/* On paper they are just figures. */
+@media print {
+  .cv-metric { animation: none; }
+  .kpi-tile  { animation: none !important; opacity: 1; }
+}

@@ -956,7 +956,7 @@ export function ItemsPage({
                     })()}
                   </td>
                   <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex gap-1.5 flex-nowrap">
+                    <div className="row-actions flex gap-1.5 flex-nowrap">
                       <Btn size="sm" variant="secondary" onClick={() => { setStockModal(i); setStockDelta(""); setStockDir("add"); }}>Stock</Btn>
                       {storeInfo?.features?.batch_tracking !== false && <Btn size="sm" variant="outline" onClick={() => setBatchModalItem(i)}>📦 Batches</Btn>}
                       <Btn size="sm" variant="outline" onClick={() => setRestockNotify(i)}>🔔 Notify</Btn>

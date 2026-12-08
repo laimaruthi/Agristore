@@ -664,7 +664,7 @@ export function CustomersPage({
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex gap-1.5 flex-nowrap">
+                        <div className="row-actions flex gap-1.5 flex-nowrap">
                           {totalDue > 0 && canEdit && (
                             <button onClick={() => setQuickPayCustomer(c)} className="px-3 py-1.5 rounded-xl text-xs font-bold text-white shadow-md inline-flex items-center gap-1.5" style={{ background:"linear-gradient(135deg,#f59e0b,#d97706)" }}>💵 Pay</button>
                           )}
@@ -675,7 +675,16 @@ export function CustomersPage({
                       </td>
                     </tr>
                     {isExpanded && invCount > 0 && (
-                      <tr className="bg-emerald-950/40">
+                      // The theme's own panel surface, set directly rather than
+                      // through bg-emerald-950/40. That class is repainted by the
+                      // theme bridge as an ACCENT TINT, which on the Electric
+                      // accent is a vivid mint at 18% — it lifted the ground
+                      // under this panel to rgb(23,85,53) and put the four stat
+                      // labels at 4.40:1, under the 4.5 floor. surface-solid is
+                      // the "panel" ground theme-contrast.test.js already checks
+                      // every text utility against, so everything in here passes
+                      // by construction on all fifteen themes.
+                      <tr style={{ background: "var(--t-surface-solid)" }}>
                         <td></td>
                         <td colSpan={8} className="px-4 py-3">
                           {/* Mini-ledger: stat strip + last 5 invoices */}

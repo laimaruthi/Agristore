@@ -79,7 +79,16 @@ describe("the ACTIONS column in a list", () => {
     // 30px buttons, Purchase History 197px, Customers 127px, Invoices 195px.
     // After: 81px, 55px, 73px and 69px, one row of buttons each.
     const src = source(file);
-    expect(src, "actions row must not wrap").toContain('className="flex gap-1.5 flex-nowrap"');
-    expect(src, "the wrapping version must be gone").not.toContain('className="flex gap-1.5 flex-wrap"');
+    // Asserted as properties, not as one exact class string: the holder also
+    // carries `row-actions` for the hover and press behaviour, and a test
+    // pinned to the literal broke the moment that was added without anything
+    // actually regressing.
+    // Found by its own marker rather than by "a flex row with gap-1.5":
+    // PurchasesPage has another such row earlier in the file, and the loose
+    // match picked that one up instead of the actions cell.
+    const holder = src.match(/className="[^"]*\brow-actions\b[^"]*"/);
+    expect(holder, "actions holder not found").toBeTruthy();
+    expect(holder[0], "actions row must not wrap").toMatch(/\bflex-nowrap\b/);
+    expect(holder[0], "the wrapping version must be gone").not.toMatch(/\bflex-wrap\b/);
   });
 });

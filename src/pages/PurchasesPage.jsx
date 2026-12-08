@@ -1117,7 +1117,7 @@ export default function PurchasesPage({
                   <td className="px-4 py-3"><span className={`font-bold ${balance > 0 ? "text-red-400" : "text-emerald-600"}`}>{fmtCurrency(balance)}</span></td>
                   <td className="px-4 py-3"><Badge color={statusColor}>{inv.status}</Badge></td>
                   <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex gap-1.5 flex-nowrap">
+                    <div className="row-actions flex gap-1.5 flex-nowrap">
                       <Btn size="sm" variant="secondary" onClick={() => setPurchaseState((s) => ({ ...s, view: "detail", selected: inv }))}>View</Btn>
                       <Btn size="sm" variant="outline" disabled={sharing} title="Download PDF" aria-label={`Download PDF for purchase ${inv.id}`} onClick={() => rowDocAction(inv, "pdf")}>⬇</Btn>
                       <Btn size="sm" variant="outline" disabled={sharing} title="Share on WhatsApp" aria-label={`Share purchase ${inv.id} on WhatsApp`} onClick={() => rowDocAction(inv, "whatsapp")}><Icon name="whatsapp" size={14} /></Btn>

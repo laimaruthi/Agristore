@@ -1820,7 +1820,7 @@ export default function InvoicesPage({
                     </div>
                   </td>
                   <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex gap-1.5 flex-nowrap">
+                    <div className="row-actions flex gap-1.5 flex-nowrap">
                       <Btn size="sm" variant="secondary" onClick={() => setInvoiceState((s) => ({ ...s, view: "detail", selected: inv }))}>View</Btn>
                       <Btn size="sm" variant="outline" disabled={sharing} title="Download PDF" aria-label={`Download PDF for invoice ${inv.id}`} onClick={() => rowDocAction(inv, "pdf")}>⬇</Btn>
                       <Btn size="sm" variant="outline" disabled={sharing} title="Share on WhatsApp" aria-label={`Share invoice ${inv.id} on WhatsApp`} onClick={() => rowDocAction(inv, "whatsapp")}><Icon name="whatsapp" size={14} /></Btn>
