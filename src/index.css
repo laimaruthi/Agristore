@@ -892,16 +892,25 @@ input[type="search"]::-webkit-search-decoration {
 .paid-stamp {
   --stamp-ink: var(--t-accent-green, #047857);
 
-  position: absolute;
-  /* Lower right, over the totals — which is where a cashier actually strikes
-     one, next to the amount it is vouching for.
-     It sat on the left while the mark was BEHIND the content, to keep it out
-     from under the opaque panels. Now that it strikes over the page that
-     constraint is gone, and the right side is the conventional spot. */
-  right: 2.5rem;
-  bottom: 4.5rem;
+  /* Anchored to its own place in the flow, not to the bottom of the box.
+     It used to be absolute with `bottom: 4.5rem`, which assumed the document
+     ENDED just below the totals. It no longer does: the detail view appends
+     payment status, payment history and delivery status after the thank-you
+     note — all of them no-print, so the printed page was fine and only the
+     screen was wrong — and "4.5rem from the bottom" became "across the
+     payment history table", clipped at the edge.
+     In flow it lands where it is written, which in every template is directly
+     after the signature block and before the thank-you note: over the totals,
+     where a cashier actually strikes one. Nothing appended afterwards can
+     move it. The negative bottom margin keeps it out of the layout, so it
+     overlays rather than pushing the note down. */
+  position: relative;
+  margin-left: auto;
+  margin-right: 2.5rem;
+  top: -2.5rem;
   width: 170px;
   height: 170px;
+  margin-bottom: -170px;
   pointer-events: none;
   /* ON TOP of the content, which is what a struck stamp actually is.
      Underneath it (z-index 0) the mark was sliced into fragments: this

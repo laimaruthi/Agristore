@@ -1940,7 +1940,21 @@ export default function InvoicesPage({
                         <td className="px-3 py-2 font-medium text-emerald-200">{l.name}</td>
                         <td className="px-3 py-2 text-emerald-300">{l.qty}</td>
                         <td className="px-3 py-2">
-                          {l.delivered ? <Badge color="green">✓ Delivered</Badge> : <Badge color="red">⏳ Pending</Badge>}
+                          {/* The status IS the control. It read as one — a
+                              coloured pill saying Pending, in a row with a
+                              tick box — but only the box on the far left
+                              actually did anything, so pressing the obvious
+                              thing did nothing at all. Both work now. */}
+                          <button
+                            type="button"
+                            onClick={() => toggleLineDelivered(dm.id, i)}
+                            title={l.delivered ? "Mark as pending" : "Mark as delivered"}
+                            aria-label={`${l.name} is ${l.delivered ? "delivered" : "pending"} — press to mark ${l.delivered ? "pending" : "delivered"}`}
+                            className="rounded-full cursor-pointer transition-transform hover:scale-105 active:scale-95
+                                       focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-1"
+                          >
+                            {l.delivered ? <Badge color="green">✓ Delivered</Badge> : <Badge color="red">⏳ Pending</Badge>}
+                          </button>
                         </td>
                         <td className="px-3 py-2 text-xs text-emerald-400/70">
                           {l.deliveredAt ? fmtDateTime(l.deliveredAt) : <span className="text-emerald-600/40">—</span>}

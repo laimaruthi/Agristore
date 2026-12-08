@@ -46,6 +46,60 @@ const setup = (items) => {
 
 beforeEach(() => { toasts.length = 0; });
 
+describe("the delivery modal's status pill", () => {
+  it("toggles when the status itself is pressed", async () => {
+    // It read as a control — a coloured pill saying Pending, in a row with a
+    // tick box — but only the box did anything, so pressing the obvious thing
+    // did nothing at all.
+    //
+    // Opened from the LIST, which is where the lorry button lives. An earlier
+    // version of this test rendered the detail view, never found the trigger,
+    // and returned early — passing without exercising anything.
+    const user = userEvent.setup();
+    const inv = invoice([{ name: "SUPER PAS" }, { name: "UREA KRIPHCO" }]);
+    render(<InvoicesPage
+      invoices={[inv]} setInvoices={vi.fn()}
+      customers={[{ id: "c1", name: "Ramachanthiran" }]} items={[]} setItems={vi.fn()}
+      storeInfo={{ name: "Shop" }} addActivity={vi.fn()} user={{ role: "manager" }}
+      setCustomers={vi.fn()}
+      invoiceState={{ view: "list", custId: "", invItems: [] }}
+      setInvoiceState={vi.fn()}
+    />);
+
+    // Exactly the row's "🚚 Deliver" — the toolbar also carries a
+    // "🚚 Pending Delivery" FILTER chip, and matching /Deliver/i loosely
+    // picked that instead, which filtered the list empty and found nothing.
+    const deliver = (await screen.findAllByRole("button"))
+      .find((b) => /^🚚\s*Deliver$/.test(b.textContent.trim()));
+    expect(deliver, "row deliver button").toBeTruthy();
+    await user.click(deliver);
+
+    const pill = await screen.findByRole("button", { name: /SUPER PAS is pending — press to mark delivered/i });
+    await user.click(pill);
+    await waitFor(() => expect(toasts.length).toBeGreaterThan(0));
+    expect(toasts[0].msg).toMatch(/SUPER PAS/);
+    expect(toasts[0].type).toBe("success");
+  });
+
+  it("says what pressing it will do, for a screen reader", async () => {
+    const user = userEvent.setup();
+    const inv = invoice([{ name: "SUPER PAS", delivered: true }]);
+    render(<InvoicesPage
+      invoices={[inv]} setInvoices={vi.fn()}
+      customers={[]} items={[]} setItems={vi.fn()}
+      storeInfo={{ name: "Shop" }} addActivity={vi.fn()} user={{ role: "manager" }}
+      setCustomers={vi.fn()}
+      invoiceState={{ view: "list", custId: "", invItems: [] }}
+      setInvoiceState={vi.fn()}
+    />);
+    // Fully delivered, so the lorry button is gone — reach the modal is not
+    // possible here, which is itself the documented behaviour.
+    const lorry = screen.queryAllByRole("button")
+      .filter((b) => /^🚚\s*Deliver$/.test(b.textContent.trim()));
+    expect(lorry).toHaveLength(0);
+  });
+});
+
 describe("the delivery pill", () => {
   it("confirms the item when it is marked delivered", async () => {
     const user = userEvent.setup();

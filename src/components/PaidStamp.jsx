@@ -37,6 +37,25 @@ export default function PaidStamp({ total, paid, date, label = "PAID", storeName
   // allowed to wrap around and collide with itself at the bottom of the arc.
   const arc = (storeName || "").trim().toUpperCase().slice(0, 26);
 
+  // ── Making the name fit the arc ────────────────────────────────────────
+  // The arc is a semicircle of radius 68, so 213.7 units of path. At the
+  // stamp's type settings "UZHAVAN AGRO CENTER" measures 234.3 — twenty
+  // units too wide — and SVG does not wrap or shrink text on a path: it
+  // simply runs off both ends. The stamp read "ZHAVAN AGRO CENTE", losing a
+  // letter at each end, which on a document that carries the shop's name as
+  // its mark of authority is worse than it sounds.
+  //
+  // Estimated rather than measured, so it behaves identically wherever this
+  // renders — screen, print, and the PDF export, which prints this same DOM.
+  // The estimate only decides WHETHER to constrain; the constraint itself is
+  // exact, because textLength fits the glyphs to the length given.
+  const ARC_LENGTH = 206;                       // 213.7 less a hair of margin
+  const PER_CHAR = 0.62 * 15 + 2.5;             // glyph width + letter-spacing
+  const needsFit = arc.length * PER_CHAR > ARC_LENGTH;
+  const fitProps = needsFit
+    ? { textLength: ARC_LENGTH, lengthAdjust: "spacingAndGlyphs" }
+    : {};
+
   return (
     <div className="paid-stamp" aria-hidden="true">
       <svg viewBox="0 0 200 200" className="paid-stamp-svg">
@@ -53,7 +72,7 @@ export default function PaidStamp({ total, paid, date, label = "PAID", storeName
 
         {arc && (
           <text className="paid-stamp-arc-text">
-            <textPath href="#paid-stamp-arc" startOffset="50%" textAnchor="middle">
+            <textPath href="#paid-stamp-arc" startOffset="50%" textAnchor="middle" {...fitProps}>
               {arc}
             </textPath>
           </text>
