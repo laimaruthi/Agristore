@@ -475,9 +475,35 @@ export default function InvoicesPage({
   };
 
   const toggleLineDelivered = (invoiceId, idx) => {
+    const inv = invoices.find((x) => x.id === invoiceId);
+    const line = inv?.items?.[idx];
+    const nowDelivered = !line?.delivered;
+
     updateInvoiceItems(invoiceId, (l, i) => i === idx
       ? { ...l, delivered: !l.delivered, deliveredAt: !l.delivered ? nowTimestamp() : null }
       : l
+    );
+
+    // Confirmation for a line marked off. Marking a delivery used to change a
+    // pill's colour and nothing else — on a four-line invoice, four taps with
+    // no acknowledgement that any of them registered.
+    //
+    // A toast, NOT the full-screen TransactionSuccess: that one is reserved
+    // for events that move money and leave a document to quote later, and its
+    // own notes explain why — deliveries come in runs, and four two-second
+    // overlays to tick off one invoice is eight seconds of blocked counter.
+    // The toast draws the same tick and gets out of the way.
+    const name = line?.name || "Item";
+    if (!nowDelivered) {
+      showToast(`${name} set back to pending`, "warning");
+      return;
+    }
+    // Was that the last one? Finishing an invoice is worth saying out loud,
+    // because it is the thing the customer is waiting to hear.
+    const remaining = (inv?.items || []).filter((l, i) => i !== idx && !l.delivered).length;
+    showToast(
+      remaining === 0 ? `All items delivered — ${invoiceId}` : `${name} delivered`,
+      "success"
     );
   };
 
@@ -1407,7 +1433,13 @@ export default function InvoicesPage({
                     <td className="px-3 py-3 text-xs">{l.sgst}%<br /><span className="text-emerald-500/50">{fmtCurrency(sgstAmt)}</span></td>
                     <td className="px-3 py-3 font-bold">{fmtCurrency(lineTotalR(l))}</td>
                     <td className="px-3 py-3 no-print">
-                      <button onClick={() => { const updatedItems = sel.items.map((item, idx) => idx === i ? { ...item, delivered: !item.delivered } : item); setInvoices((prev) => prev.map((inv) => inv.id === sel.id ? { ...inv, items: updatedItems } : inv)); }}
+                      {/* The same path as the delivery modal's checkbox. This
+                          used to re-implement the toggle inline, which is how
+                          it ended up as the one place that marked a delivery
+                          and said nothing — and it also skipped deliveredAt,
+                          so a line ticked here had no delivery time on the
+                          challan. */}
+                      <button onClick={() => toggleLineDelivered(sel.id, i)}
                         className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${l.delivered ? "bg-emerald-600/20 text-emerald-400 border border-emerald-600/30" : "bg-amber-900/20 text-amber-400 border border-amber-700/30"}`}>
                         {l.delivered ? "✓ Delivered" : "Pending"}
                       </button>
