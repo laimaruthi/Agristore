@@ -830,9 +830,24 @@ function vacuumDatabase() {
 }
 
 // Create backup file
-function createBackup(backupPath) {
+/**
+ * Copy the whole database to `backupPath`.
+ *
+ * better-sqlite3's db.backup() is ASYNCHRONOUS — it returns a promise. This
+ * used to ignore that and return success immediately, which meant:
+ *   • the file did not exist yet when the caller was told it did, and
+ *   • a backup that failed outright (missing directory, no permission, disk
+ *     full) still reported success, with the real error arriving later as an
+ *     unhandled rejection nobody was listening for.
+ *
+ * Both were measured. The second is the dangerous one: the pre-update backup
+ * logged a tick and the app then quit to install, so the one copy taken at the
+ * riskiest moment in the app's life could be absent or half-written while the
+ * logs said it was fine.
+ */
+async function createBackup(backupPath) {
   try {
-    db.backup(backupPath);
+    await db.backup(backupPath);
     return { success: true, path: backupPath };
   } catch (error) {
     return { success: false, error: error.message };

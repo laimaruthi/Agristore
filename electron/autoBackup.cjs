@@ -82,7 +82,7 @@ function pruneOld() {
   }
 }
 
-function performBackup(reason = 'scheduled') {
+async function performBackup(reason = 'scheduled') {
   if (!sqliteDB || typeof sqliteDB.createBackup !== 'function') {
     console.warn('[auto-backup] SQLite module not available — skip');
     return { success: false, reason: 'no-db' };
@@ -98,7 +98,7 @@ function performBackup(reason = 'scheduled') {
   const fullPath = path.join(dir, filename);
 
   try {
-    const result = sqliteDB.createBackup(fullPath);
+    const result = await sqliteDB.createBackup(fullPath);
     if (!result || !result.success) {
       throw new Error((result && result.error) || 'createBackup returned non-success');
     }
@@ -162,7 +162,9 @@ function init(sqliteModule) {
   scheduleNightly();
 }
 
-// Public — run on quit (synchronous-ish, best-effort)
+// Public — run on quit. Returns a promise the caller must await: the app is
+// about to exit, and an unawaited copy is one the process will not live long
+// enough to finish.
 function backupOnQuit() {
   return performBackup('quit');
 }

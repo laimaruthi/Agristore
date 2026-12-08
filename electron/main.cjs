@@ -542,7 +542,11 @@ ipcMain.handle('updater:install', async () => {
     let backupPath = null;
     if (useSQLite && sqliteDB) {
       try {
-        const r = autoBackup.performBackup('pre-update');
+        // AWAITED, and before quitAndInstall rather than racing it. This is
+        // the single most important backup the app ever takes — the shop is
+        // about to be replaced by a different build — and it used to be
+        // started and abandoned on the same tick the process was told to quit.
+        const r = await autoBackup.performBackup('pre-update');
         if (r && r.success) { backupPath = r.path; didQuitBackup = true; }
         else { console.warn('pre-update backup did not succeed:', r && r.error); }
       } catch (e) {
@@ -635,14 +639,32 @@ ipcMain.handle('auto-backup-restore', async (_evt, backupPath) => {
   }
 });
 
-// Run a quick backup right before the app quits (best-effort, sync-friendly)
+// Run a backup right before the app quits.
+//
+// The copy is asynchronous, and before-quit cannot await — so this used to
+// start one and let the process exit out from under it, which is how you get a
+// zero-byte or half-written file in the backup folder with a tick in the log.
+// The quit is held once, the copy is awaited, and then the app is allowed to
+// go. `quitting` guards the re-entry: app.quit() fires before-quit again.
 let didQuitBackup = false;
-app.on('before-quit', () => {
-  if (didQuitBackup) return;
+let quitting = false;
+app.on('before-quit', (event) => {
+  if (didQuitBackup || quitting) return;
   didQuitBackup = true;
-  if (useSQLite && sqliteDB) {
-    try { autoBackup.backupOnQuit(); } catch (e) { console.warn('quit backup failed:', e.message); }
-  }
+  if (!useSQLite || !sqliteDB) return;
+
+  event.preventDefault();
+  quitting = true;
+  // A backup must never be the reason the app will not close. If it hangs or
+  // fails, quit anyway — the shop is leaving either way, and a stuck window is
+  // worse than a missing optional copy.
+  const deadline = new Promise((resolve) => setTimeout(resolve, 8000));
+  Promise.race([
+    Promise.resolve(autoBackup.backupOnQuit()).catch((e) => {
+      console.warn('quit backup failed:', e.message);
+    }),
+    deadline,
+  ]).finally(() => app.quit());
 });
 
 app.on('window-all-closed', () => {
