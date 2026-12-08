@@ -178,10 +178,16 @@ export function SelectField({ label, options, id, ...props }) {
 // were dropped, leaving every icon-only Btn in the app with no accessible name.
 export function Btn({ children, onClick, variant = "primary", size = "md", disabled, className = "", type = "button", ...rest }) {
   const base = "rounded-xl font-semibold transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 inline-flex items-center justify-center gap-1.5";
-  const sz = { 
-    sm: "px-3 py-1.5 text-xs", 
-    md: "px-4 py-2.5 text-sm", 
-    lg: "px-6 py-3 text-sm" 
+  // `xs` existed at one call site (the backup table's Restore button) but not
+  // here, so sz["xs"] was undefined and the literal string "undefined" went
+  // into the class list. The button rendered with NO padding and NO font size,
+  // inheriting the table's — which is why its label sat flush against its own
+  // border. A missing key has to be visible, not silently styleless.
+  const sz = {
+    xs: "px-2.5 py-1 text-[11px]",
+    sm: "px-3 py-1.5 text-xs",
+    md: "px-4 py-2.5 text-sm",
+    lg: "px-6 py-3 text-sm"
   };
   const v = { 
     primary: "bg-gradient-to-r from-emerald-600 to-emerald-800 hover:from-emerald-500 hover:to-emerald-700 text-white shadow-md", 
@@ -195,7 +201,9 @@ export function Btn({ children, onClick, variant = "primary", size = "md", disab
       type={type}
       onClick={onClick} 
       disabled={disabled} 
-      className={`${base} ${sz[size]} ${v[variant]} ${disabled ? "opacity-40 cursor-not-allowed" : ""} ${className}`}
+      // Falling back rather than interpolating undefined: an unknown size or
+      // variant now looks like an ordinary button instead of an unstyled one.
+      className={`${base} ${sz[size] || sz.md} ${v[variant] || v.primary} ${disabled ? "opacity-40 cursor-not-allowed" : ""} ${className}`}
       {...rest}
     >
       {children}

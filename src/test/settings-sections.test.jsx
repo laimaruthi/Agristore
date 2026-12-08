@@ -128,7 +128,9 @@ describe("the appearance controls", () => {
     const user = userEvent.setup();
     render(<StoreSettingsPage {...props} />);
     await user.click(screen.getByRole("tab", { name: /Appearance/ }));
-    expect(screen.getByText(/palette button in the bottom-left/i)).toBeInTheDocument();
+    // Both appearance cards fall back, so there are two pointers, not one.
+    expect(screen.getAllByText(/palette button in the bottom-left/i).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole("radiogroup")).toHaveLength(0);
   });
 
   it("are one component, shared with the dock", () => {

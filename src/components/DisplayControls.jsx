@@ -16,9 +16,21 @@ export default function DisplayControls({
   bgPattern = "none", bgGradient = "none", onPickPattern, onPickGradient,
   btnStyle = "solid", onPickBtnStyle,
   accentMode = "normal", onPickAccentMode,
+  // The dock is a 19rem panel, so its sections stack. Store Settings gives
+  // them a whole card, where stacking made it 1072px tall next to 200px
+  // neighbours. Same controls, laid out two-up where there is room.
+  dense = false,
+  // Which sections to render. The dock shows everything in one narrow
+  // column; Store Settings splits them across two cards, because a single
+  // card holding all five ran to 975px beside 210px neighbours.
+  sections = null,
 }) {
+  const has = (key) => !sections || sections.includes(key);
+  const Wrap = "div";
   return (
-    <>
+    <Wrap className={dense ? "grid sm:grid-cols-2 gap-x-5 items-start" : "contents"}>
+      {has("size") && (
+        <>
       {/* ── Text size ── */}
       <div className="mb-4">
         <div className="flex items-baseline justify-between mb-2">
@@ -29,7 +41,11 @@ export default function DisplayControls({
       </div>
 
       <div className="h-px t-border border-t my-3" role="separator" />
+        </>
+      )}
 
+      {has("backdrop") && (
+        <>
       {/* ── Backdrop ────────────────────────────────────────────────────
           Two axes rather than one list: a gradient is LIGHT and a pattern
           is STRUCTURE, and they combine. Offering the dozens of
@@ -84,7 +100,11 @@ export default function DisplayControls({
       </div>
 
       <div className="h-px t-border border-t my-3" role="separator" />
+        </>
+      )}
 
+      {has("accent") && (
+        <>
       {/* ── Accent ──────────────────────────────────────────────────
           Sits on top of whichever theme is chosen, so Forest Green and
           Sepia each have an electric version rather than electric being
@@ -114,7 +134,11 @@ export default function DisplayControls({
           })}
         </div>
       </div>
+        </>
+      )}
 
+      {has("buttons") && (
+        <>
       {/* ── Buttons ── */}
       <div>
         <div className="flex items-baseline justify-between mb-2">
@@ -140,7 +164,11 @@ export default function DisplayControls({
           })}
         </div>
       </div>
+        </>
+      )}
 
+      {has("theme") && (
+        <>
       {/* ── Theme ── */}
       <div>
         <div className="flex items-baseline justify-between mb-2">
@@ -183,6 +211,9 @@ export default function DisplayControls({
         </div>
         <p className="text-[11px] t-muted mt-2">Applies immediately and is saved as you pick.</p>
       </div>
-    </>
+        </>
+      )}
+
+    </Wrap>
   );
 }

@@ -494,7 +494,14 @@ function StoreSettingsPage({
           ones pack together instead of each taking a full-width row in a
           hand-balanced column. items-start stops a tall neighbour stretching
           a short card into empty space. */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5 items-start">
+      {/* Multi-column rather than a grid, because the browser balances column
+          HEIGHTS: a grid flows row by row, so a short card lands under a tall
+          one and leaves the third column half empty.
+          break-inside-avoid is aimed at `.card`, NOT at the direct children —
+          the two wrappers below are `display: contents`, so the cards are not
+          direct children and a first attempt let the backup table split away
+          from its own card into the next column, with its buttons clipped. */}
+      <div className="columns-1 lg:columns-2 xl:columns-3 gap-5 [&_.card]:break-inside-avoid [&_.card]:mb-5">
         
         {/* Left Column */}
         <div className="contents">
@@ -527,13 +534,25 @@ function StoreSettingsPage({
               that was then mostly empty. The dock still exists and is still
               how a counter user reaches them from any page; this is where a
               manager looks for them. Same component, so they cannot diverge. */}
-          <div className={`card p-5 ${onTab("look")} xl:row-span-2`}>
+          {/* Split in two rather than one tall card. All five sections
+              together came to 975px beside 210px neighbours — the same dead
+              column the tabs were meant to remove, just moved. The dock still
+              shows them as one stack, because a 19rem panel has no other
+              option; here there is room for two cards that balance. */}
+          <div className={`card p-5 ${onTab("look")}`}>
             <div className="flex items-baseline justify-between mb-3">
-              <h2 className="font-bold t-primary">🎨 Appearance</h2>
-              <span className="text-[11px] t-muted">also in the palette button, bottom-left</span>
+              <h2 className="font-bold t-primary">🎨 Display</h2>
+              <span className="text-[11px] t-muted">also in the palette button</span>
             </div>
             {displayProps
-              ? <DisplayControls {...displayProps} />
+              ? <DisplayControls {...displayProps} sections={["size", "backdrop", "accent", "buttons"]} />
+              : <p className="text-xs t-muted">Open the palette button in the bottom-left corner to change these.</p>}
+          </div>
+
+          <div className={`card p-5 ${onTab("look")}`}>
+            <h2 className="font-bold t-primary mb-3">🌈 Theme</h2>
+            {displayProps
+              ? <DisplayControls {...displayProps} sections={["theme"]} />
               : <p className="text-xs t-muted">Open the palette button in the bottom-left corner to change the theme.</p>}
           </div>
 
@@ -1080,6 +1099,19 @@ function AutoBackupSection() {
     return d.toLocaleString();
   };
 
+  // Compact form for the table, which lives in one column of the settings
+  // layout. The full locale string wrapped onto two lines in a 90px cell, so
+  // every row was 49px and five of fourteen backups were visible at a time.
+  // Seconds are noise here — two backups in the same minute is not a thing
+  // you are choosing between — and the year is in the heading's context.
+  const fmtDateShort = (ms) => {
+    if (!ms) return '—';
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '—';
+    const p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+
   const last = backups[0];
 
   return (
@@ -1131,12 +1163,19 @@ function AutoBackupSection() {
           No backups yet. One will be created automatically shortly after startup.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-emerald-800/20">
-          <table className="w-full text-xs">
+        // The log scrolls INSIDE the card. Fourteen rows laid out full-length
+        // made this card 1069px tall beside a 110px neighbour — nearly eight
+        // hundred pixels of dead column on the widest tab. A backup list is a
+        // log: you read the top of it and reach for the rest.
+        // overflow-AUTO, not overflow-y: the table is wider than one column of
+        // the settings layout, and capping only the height let it spill out of
+        // the card with the Restore buttons cut off at the edge.
+        <div className="max-h-72 overflow-auto rounded-xl border t-border">
+          <table className="w-full text-xs table-fixed">
             <thead className="bg-emerald-900/20">
               <tr className="text-left">
                 <th className="px-3 py-2 font-semibold text-emerald-300">Created</th>
-                <th className="px-3 py-2 font-semibold text-emerald-300">Filename</th>
+                <th className="px-3 py-2 font-semibold text-emerald-300">Type</th>
                 <th className="px-3 py-2 font-semibold text-emerald-300">Size</th>
                 <th className="px-3 py-2 font-semibold text-emerald-300 text-right">Action</th>
               </tr>
@@ -1144,8 +1183,16 @@ function AutoBackupSection() {
             <tbody>
               {backups.map((b) => (
                 <tr key={b.path} className="border-t border-emerald-800/15">
-                  <td className="px-3 py-2 text-emerald-200">{fmtDate(b.createdAt)}</td>
-                  <td className="px-3 py-2 text-emerald-400/80 font-mono text-[10.5px]">{b.name}</td>
+                  <td className="px-3 py-2 text-emerald-200 whitespace-nowrap" title={fmtDate(b.createdAt)}>{fmtDateShort(b.createdAt)}</td>
+                  {/* The reason, not the filename. Truncated to the column
+                      width the name read "agristo…", which tells you nothing;
+                      every backup is called agristore_<date>_<reason>.db, so
+                      the date is already the column to its left and the tail
+                      is the only part that distinguishes one from another.
+                      Full filename on hover. */}
+                  <td className="px-3 py-2 text-emerald-400/80 text-[11px] whitespace-nowrap" title={b.name}>
+                    {(b.name.match(/_([a-z-]+)\.db$/i) || [, '—'])[1]}
+                  </td>
                   <td className="px-3 py-2 text-emerald-300/80">{fmtSize(b.size)}</td>
                   <td className="px-3 py-2 text-right">
                     <Btn size="xs" variant="outline" onClick={() => handleRestore(b)} disabled={busy}>

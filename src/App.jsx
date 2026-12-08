@@ -1711,14 +1711,19 @@ function LocalBackupSection({
         </p>
       </div>
 
-      {/* Auto-Download to Computer */}
-      <div className="p-4 rounded-xl bg-blue-900/20 border border-blue-700/30 mb-4">
+      {/* Auto-Download to Computer.
+          Authored in blue and left blue on every theme, so on the green shop
+          it read as a foreign dialog pasted into the card — and on the four
+          light themes a blue-900 tint under blue-300 text was worse than that.
+          It takes the theme's own surfaces now; the accent gradient is kept
+          for the ON state, which is the one thing that should stand out. */}
+      <div className="p-4 rounded-xl t-input-bg border t-border mb-4">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-3">
             <span className="text-xl">📥</span>
             <div>
-              <p className="text-sm font-semibold text-blue-200">Auto-Download to Computer</p>
-              <p className="text-xs text-blue-400/60">
+              <p className="text-sm font-semibold t-primary">Auto-Download to Computer</p>
+              <p className="text-xs t-muted">
                 Download backup file every {autoDownloadIntervalMin} minutes
                 {lastAutoDownload && (
                   <span className="ml-1">• Last: {new Date(lastAutoDownload).toLocaleString()}</span>
@@ -1729,7 +1734,7 @@ function LocalBackupSection({
           <button
             onClick={toggleAutoDownload}
             className={`relative inline-flex items-center shrink-0 w-11 h-6 rounded-full transition-colors ${
-              autoDownloadEnabled ? "bg-blue-500" : "bg-blue-900/40"
+              autoDownloadEnabled ? "t-btn-grad" : "t-input-bg border t-border"
             }`}
           >
             <span className={`inline-block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
@@ -1739,8 +1744,8 @@ function LocalBackupSection({
         </div>
 
         {/* Interval picker */}
-        <div className="flex items-center justify-between p-2 rounded-lg bg-blue-900/30 mb-2">
-          <span className="text-xs text-blue-300 flex items-center gap-2">
+        <div className="flex items-center justify-between p-2 rounded-lg t-input-bg mb-2">
+          <span className="text-xs t-secondary flex items-center gap-2">
             <span>⏱️</span> Backup interval
           </span>
           <div className="flex gap-1">
@@ -1750,8 +1755,8 @@ function LocalBackupSection({
                 onClick={() => changeAutoDownloadInterval(m)}
                 className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
                   autoDownloadIntervalMin === m
-                    ? "bg-blue-500 text-white"
-                    : "bg-blue-900/40 text-blue-300 hover:bg-blue-900/60"
+                    ? "t-btn-grad text-white"
+                    : "t-input-bg t-secondary hover:opacity-80"
                 }`}
               >
                 {m} min
@@ -1763,19 +1768,19 @@ function LocalBackupSection({
         {/* Folder Settings Toggle */}
         <button
           onClick={() => setShowFolderSettings(!showFolderSettings)}
-          className="w-full flex items-center justify-between p-2 rounded-lg bg-blue-900/30 hover:bg-blue-900/40 transition-colors text-xs"
+          className="w-full flex items-center justify-between p-2 rounded-lg t-input-bg hover:opacity-80 transition-colors text-xs"
         >
-          <span className="flex items-center gap-2 text-blue-300">
+          <span className="flex items-center gap-2 t-secondary">
             <span>📁</span>
             <span>Save Location Settings</span>
             {folderSelected && <span className="text-emerald-400">✓ Custom folder set</span>}
           </span>
-          <span className="text-blue-400">{showFolderSettings ? "▼" : "▶"}</span>
+          <span className="t-muted">{showFolderSettings ? "▼" : "▶"}</span>
         </button>
 
         {/* Folder Selection Panel */}
         {showFolderSettings && (
-          <div className="mt-3 p-3 rounded-lg bg-blue-950/30 border border-blue-800/30 space-y-3">
+          <div className="mt-3 p-3 rounded-lg t-input-bg border t-border space-y-3">
             {/* Browser Support Warning */}
             {!supportsFileSystem && (
               <div className="p-2 rounded-lg bg-amber-900/20 border border-amber-700/30 text-xs text-amber-400">
@@ -1785,14 +1790,14 @@ function LocalBackupSection({
 
             {/* Current Folder Status */}
             <div className="flex items-center justify-between">
-              <div className="text-xs text-blue-300">
+              <div className="text-xs t-secondary">
                 <span className="font-semibold">Save Location:</span>
                 {folderSelected ? (
                   <span className="ml-2 px-2 py-1 rounded bg-emerald-900/30 text-emerald-400 border border-emerald-700/30">
                     � {folderName}
                   </span>
                 ) : (
-                  <span className="ml-2 text-blue-400/60">Default Downloads folder</span>
+                  <span className="ml-2 t-muted">Default Downloads folder</span>
                 )}
               </div>
             </div>
@@ -1869,7 +1874,7 @@ function LocalBackupSection({
         </button>
         <button
           onClick={manualDownload}
-          className="px-3 py-2 text-xs font-semibold rounded-lg bg-blue-900/30 text-blue-400 border border-blue-700/30 hover:bg-blue-900/50 transition-colors"
+          className="px-3 py-2 text-xs font-semibold rounded-lg t-input-bg t-muted border t-border hover:bg-blue-900/50 transition-colors"
         >
           {folderSelected ? "📁 Save to Folder" : "📥 Download Now"}
         </button>
@@ -1887,7 +1892,7 @@ function LocalBackupSection({
         <div className="flex items-center justify-between mb-2">
           <button
             onClick={() => setShowDownloadHistory(!showDownloadHistory)}
-            className="text-sm font-bold text-blue-300 hover:text-blue-200 flex items-center gap-1"
+            className="text-sm font-bold t-secondary hover:t-primary flex items-center gap-1"
           >
             📥 Download History ({downloadHistory.length})
             <span className="text-xs">{showDownloadHistory ? "▼" : "▶"}</span>
@@ -1904,7 +1909,7 @@ function LocalBackupSection({
         
         {showDownloadHistory && (
           downloadHistory.length === 0 ? (
-            <div className="text-center py-4 text-blue-400/50 bg-blue-900/10 rounded-xl border border-blue-800/20">
+            <div className="text-center py-4 t-muted/50 bg-blue-900/10 rounded-xl border border-blue-800/20">
               <p className="text-xs">No downloads yet</p>
             </div>
           ) : (
@@ -1915,22 +1920,22 @@ function LocalBackupSection({
                   className={`flex items-center justify-between p-3 rounded-xl border ${
                     entry.savedToFolder 
                       ? "bg-indigo-900/20 border-indigo-800/30" 
-                      : "bg-blue-900/20 border-blue-800/30"
+                      : "bg-blue-900/20 t-border"
                   }`}
                 >
                   <div className="flex items-center gap-3">
                     <span className="text-lg">{entry.savedToFolder ? "📁" : (idx === 0 ? "📄" : "📃")}</span>
                     <div>
-                      <p className={`text-sm font-medium truncate max-w-[200px] ${entry.savedToFolder ? "text-indigo-300" : "text-blue-300"}`} title={entry.filename}>
+                      <p className={`text-sm font-medium truncate max-w-[200px] ${entry.savedToFolder ? "text-indigo-300" : "t-secondary"}`} title={entry.filename}>
                         {entry.filename}
                       </p>
-                      <p className={`text-xs ${entry.savedToFolder ? "text-indigo-400/50" : "text-blue-400/50"}`}>
+                      <p className={`text-xs ${entry.savedToFolder ? "text-indigo-400/50" : "t-muted/50"}`}>
                         {new Date(entry.timestamp).toLocaleString()} • {entry.recordCount} records • {(entry.size / 1024).toFixed(1)} KB
                         {entry.folderPath && <span className="ml-1">• 📁 {entry.folderPath}</span>}
                       </p>
                     </div>
                   </div>
-                  <div className={`text-xs ${entry.savedToFolder ? "text-indigo-400/40" : "text-blue-400/40"}`}>
+                  <div className={`text-xs ${entry.savedToFolder ? "text-indigo-400/40" : "t-muted/40"}`}>
                     {entry.savedToFolder ? "Saved ✓" : "Downloaded ✓"}
                   </div>
                 </div>
