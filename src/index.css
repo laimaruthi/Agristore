@@ -1095,3 +1095,69 @@ input[type="search"]::-webkit-search-decoration {
 .cv-delta.is-up   { color: var(--t-accent-green); }
 .cv-delta.is-down { color: var(--t-accent-red); }
 .cv-delta.is-flat { color: var(--t-text-muted); }
+
+/* ── Running border on the global search ─────────────────────────────────────
+   A ring of the theme's own accents chasing around the field. The colours are
+   tokens, not literals, so it is a different sweep on each of the fifteen
+   themes rather than the same rainbow pasted over all of them.
+
+   Drawn as a masked pseudo-element rather than a background: the conic
+   gradient fills the whole box, and the mask punches the middle out so only
+   the 1.5px ring survives. A plain background would sit behind a field whose
+   own background is translucent on most themes, and the sweep would show
+   through the text.
+
+   It is quiet at rest and brightens on hover or focus. A counter runs all day
+   with this header on screen, and a bright thing turning in the corner of the
+   eye for eight hours is an irritation, not a feature.
+
+   The angle is a registered custom property because an unregistered one is
+   just a string: CSS cannot interpolate it, so the gradient would jump from
+   0deg to 360deg instead of turning. */
+@property --search-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.search-ring::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 0.875rem;          /* the field's rounded-xl, plus the inset */
+  padding: 1.5px;                    /* the ring's thickness */
+  background: conic-gradient(
+    from var(--search-angle),
+    var(--t-accent-from),
+    var(--t-accent-blue),
+    var(--t-accent-to),
+    var(--t-accent-amber),
+    var(--t-accent-green),
+    var(--t-accent-from)
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+          mask-composite: exclude;
+  opacity: .35;
+  transition: opacity .25s ease;
+  pointer-events: none;              /* never swallows a click on the field */
+  animation: search-ring-spin 6s linear infinite;
+}
+
+.search-ring:hover::before,
+.search-ring:focus-within::before { opacity: .9; }
+
+@keyframes search-ring-spin {
+  to { --search-angle: 360deg; }
+}
+
+/* Someone who has asked for less motion gets the ring without the chase. */
+@media (prefers-reduced-motion: reduce) {
+  .search-ring::before { animation: none; }
+}
+
+/* Paper has no use for it. */
+@media print {
+  .search-ring::before { display: none; }
+}

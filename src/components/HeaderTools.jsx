@@ -191,7 +191,7 @@ export function GlobalSearch({ customers, items, invoices, setPage, setSearchPre
   const pick = (r) => { setQ(""); close(false); r.run(); };
 
   return (
-    <div className="relative flex-1 max-w-xs hidden md:block" ref={rootRef}>
+    <div className="search-ring relative flex-1 max-w-xs hidden md:block" ref={rootRef}>
       {/* Placeholder copy is sized to the field. The old text needed 238px
           in a box that offers 159, so it was clipped mid-word ("Search
           customers, items"). With a magnifier now sitting in the field the
