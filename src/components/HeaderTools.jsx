@@ -3,7 +3,7 @@
 // sidebar trip first: start a new document, act on a stock/payment warning,
 // and find a record. All three now work from any page.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { useDismissable, menuArrowKeys } from "../hooks/useDismissable";
 import { Icon } from "./Icon";
 import { fmtCurrency, num } from "../utils/helpers";
@@ -33,7 +33,12 @@ export function NewInvoiceButton({ onNewInvoice }) {
     <button
       type="button"
       onClick={() => onNewInvoice(false)}
-      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white t-btn-grad shadow-sm hover:opacity-90 active:scale-95 transition-all"
+      // Sized to the search field beside it. At px-3 py-1.5 it came out 28px
+      // tall — the SHORTEST control in a header holding a 38px search box and
+      // a 42px account pill, which is the wrong way round for the primary
+      // action. A fixed height rather than padding so it lines up exactly,
+      // whatever the label or the text-size setting does.
+      className="cta-attention flex items-center justify-center gap-2 h-[38px] px-4 rounded-xl text-sm font-bold text-white t-btn-grad shadow-sm hover:opacity-90 active:scale-95 transition-all"
     >
       <span aria-hidden="true">+</span>
       {/* The full label when there is room; the header gives it up first on a
@@ -190,6 +195,25 @@ export function GlobalSearch({ customers, items, invoices, setPage, setSearchPre
 
   const pick = (r) => { setQ(""); close(false); r.run(); };
 
+  // ── Sizing the running border ───────────────────────────────────────────
+  // Measured rather than expressed as a percentage. `width="calc(100% - 1px)"`
+  // on an SVG rect resolved to 225px inside a 229px box in Chromium — the
+  // HEIGHT resolved correctly and the width did not — so the stroke stopped
+  // 4px short of the field's right edge and the two edges did not line up.
+  // A ResizeObserver gives the exact box and keeps it right when the header,
+  // the window or the text size changes.
+  const [ringBox, setRingBox] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setRingBox((prev) => (prev.w === width && prev.h === height ? prev : { w: width, h: height }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   return (
     <div className="search-ring relative flex-1 max-w-xs hidden md:block" ref={rootRef}>
       {/* Placeholder copy is sized to the field. The old text needed 238px
@@ -215,10 +239,19 @@ export function GlobalSearch({ customers, items, invoices, setPage, setSearchPre
             <stop offset="100%" stopColor="var(--t-accent-green)" />
           </linearGradient>
         </defs>
+        {/* Sits ON the field's own border, not inside it. Inset by 1px it
+            drew a second line a hair in from the real one, and the two read
+            as a doubled edge — which is how it was reported. The field's
+            border is 1px with a 12px radius, so its centre line is 0.5px in
+            at radius 11.5; the stroke runs along exactly that, and the lit
+            segment therefore lights the border itself rather than adding
+            another ring beside it. */}
         <rect
           className="search-ring-comet"
-          x="1" y="1" width="calc(100% - 2px)" height="calc(100% - 2px)"
-          rx="11" pathLength="100"
+          x={0.5} y={0.5}
+          width={Math.max(0, ringBox.w - 1)}
+          height={Math.max(0, ringBox.h - 1)}
+          rx="11.5" pathLength="100"
         />
       </svg>
 

@@ -45,12 +45,27 @@ describe("it follows the border, not an angle", () => {
     expect(frames.slice(0, 120)).toMatch(/stroke-dashoffset:\s*-100/);
   });
 
-  it("tracks the field's own corners", () => {
-    // Inset by 1 on each side with a radius one less than the field's 12px,
-    // so the stroke sits on the border rather than cutting across its curve.
+  it("rides the field's own border line rather than doubling it", () => {
+    // The field's border is 1px at a 12px radius, so its centre line is 0.5px
+    // in at radius 11.5. Inset by a whole pixel the stroke drew a SECOND line
+    // just inside the real one and the two read as a doubled edge — which is
+    // how it was reported.
     const rect = jsx.slice(jsx.indexOf("<rect"), jsx.indexOf("/>", jsx.indexOf("<rect")));
-    expect(rect).toMatch(/x="1" y="1" width="calc\(100% - 2px\)" height="calc\(100% - 2px\)"/);
-    expect(rect).toMatch(/rx="11"/);
+    expect(rect).toMatch(/x=\{0\.5\}/);
+    expect(rect).toMatch(/y=\{0\.5\}/);
+    expect(rect).toMatch(/rx="11\.5"/);
+  });
+
+  it("takes its size from a measurement, not a percentage", () => {
+    // width="calc(100% - 1px)" resolved to 225px inside a 229px box in
+    // Chromium — the HEIGHT resolved correctly and the width did not — so the
+    // stroke stopped 4px short of the right edge. A ResizeObserver gives the
+    // real box and keeps it right when the header or text size changes.
+    const rect = jsx.slice(jsx.indexOf("<rect"), jsx.indexOf("/>", jsx.indexOf("<rect")));
+    expect(rect).not.toMatch(/calc\(/);
+    expect(rect).toMatch(/width=\{Math\.max\(0, ringBox\.w - 1\)\}/);
+    expect(rect).toMatch(/height=\{Math\.max\(0, ringBox\.h - 1\)\}/);
+    expect(jsx).toMatch(/new ResizeObserver/);
   });
 });
 

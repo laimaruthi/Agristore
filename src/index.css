@@ -1131,7 +1131,9 @@ input[type="search"]::-webkit-search-decoration {
 .search-ring-comet {
   fill: none;
   stroke: url(#search-ring-gradient);
-  stroke-width: 1.75;
+  /* A shade wider than the 1px border it runs along, so the lit segment
+     covers that line rather than sitting next to it. */
+  stroke-width: 2;
   stroke-linecap: round;
   /* 22 units lit, 78 dark, out of a perimeter renormalised to 100. */
   stroke-dasharray: 22 78;
@@ -1150,4 +1152,57 @@ input[type="search"]::-webkit-search-decoration {
 /* Paper has no use for it. */
 @media print {
   .search-ring-svg { display: none; }
+}
+
+/* ── Attention on the primary action ─────────────────────────────────────────
+   A light sweeps across the button, briefly, every seven seconds.
+   
+   Deliberately NOT a pulse or a bounce. This button is on screen for the whole
+   working day, and anything that moves continuously in the corner of the eye
+   stops being a signal within the hour and becomes an irritation for the rest
+   of it. A sheen rests for six seconds and sweeps for one: long enough apart
+   that the eye catches it as an event rather than reading it as texture.
+   
+   The sweep is a skewed highlight travelling left to right, clipped by the
+   button's own rounded box. It carries no information — the label already
+   says what the button does — so it is hidden from assistive tech, takes no
+   pointer events, and is the first thing to go for reduced motion. */
+.cta-attention {
+  position: relative;
+  overflow: hidden;            /* the sheen must stop at the rounded corners */
+  isolation: isolate;          /* keeps the highlight off anything behind */
+}
+
+.cta-attention::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -60%;
+  width: 45%;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(255, 255, 255, .28) 50%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+  pointer-events: none;
+  animation: cta-sheen 7s ease-in-out infinite;
+}
+
+@keyframes cta-sheen {
+  0%, 84%   { left: -60%; }
+  100%      { left: 125%; }
+}
+
+/* A button that is busy or disabled is not asking to be pressed. */
+.cta-attention:disabled::after { animation: none; opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cta-attention::after { animation: none; opacity: 0; }
+}
+
+@media print {
+  .cta-attention::after { display: none; }
 }
