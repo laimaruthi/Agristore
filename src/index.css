@@ -1097,67 +1097,57 @@ input[type="search"]::-webkit-search-decoration {
 .cv-delta.is-flat { color: var(--t-text-muted); }
 
 /* ── Running border on the global search ─────────────────────────────────────
-   A ring of the theme's own accents chasing around the field. The colours are
-   tokens, not literals, so it is a different sweep on each of the fifteen
-   themes rather than the same rainbow pasted over all of them.
+   A light travelling around the field's edge, in the theme's own accents.
 
-   Drawn as a masked pseudo-element rather than a background: the conic
-   gradient fills the whole box, and the mask punches the middle out so only
-   the 1.5px ring survives. A plain background would sit behind a field whose
-   own background is translucent on most themes, and the sweep would show
-   through the text.
+   The first version used a rotating conic-gradient, which is the usual recipe
+   and is wrong for this shape. A conic sweep is ANGULAR: on a 229x38 box the
+   colour bands bunch up at the short ends and stretch thin along the long
+   ones, so it reads as a circle wiping across a rectangle rather than
+   anything running around a border.
+
+   This strokes the actual perimeter instead. pathLength="100" renormalises
+   the path to 100 units whatever the field's real size, so the dash lengths
+   below are percentages of the perimeter: the light keeps a constant speed
+   and length at any width, with nothing to recalculate when the field or the
+   window changes.
 
    It is quiet at rest and brightens on hover or focus. A counter runs all day
-   with this header on screen, and a bright thing turning in the corner of the
-   eye for eight hours is an irritation, not a feature.
-
-   The angle is a registered custom property because an unregistered one is
-   just a string: CSS cannot interpolate it, so the gradient would jump from
-   0deg to 360deg instead of turning. */
-@property --search-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-
-.search-ring::before {
-  content: "";
+   with this header on screen, and a bright thing moving in the corner of the
+   eye for eight hours is an irritation, not a feature. */
+.search-ring-svg {
   position: absolute;
-  inset: -2px;
-  border-radius: 0.875rem;          /* the field's rounded-xl, plus the inset */
-  padding: 1.5px;                    /* the ring's thickness */
-  background: conic-gradient(
-    from var(--search-angle),
-    var(--t-accent-from),
-    var(--t-accent-blue),
-    var(--t-accent-to),
-    var(--t-accent-amber),
-    var(--t-accent-green),
-    var(--t-accent-from)
-  );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-          mask-composite: exclude;
-  opacity: .35;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;      /* never swallows a click meant for the field */
+  opacity: .4;
   transition: opacity .25s ease;
-  pointer-events: none;              /* never swallows a click on the field */
-  animation: search-ring-spin 6s linear infinite;
 }
 
-.search-ring:hover::before,
-.search-ring:focus-within::before { opacity: .9; }
+.search-ring:hover .search-ring-svg,
+.search-ring:focus-within .search-ring-svg { opacity: 1; }
 
-@keyframes search-ring-spin {
-  to { --search-angle: 360deg; }
+.search-ring-comet {
+  fill: none;
+  stroke: url(#search-ring-gradient);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  /* 22 units lit, 78 dark, out of a perimeter renormalised to 100. */
+  stroke-dasharray: 22 78;
+  animation: search-ring-run 3.2s linear infinite;
 }
 
-/* Someone who has asked for less motion gets the ring without the chase. */
+@keyframes search-ring-run {
+  to { stroke-dashoffset: -100; }
+}
+
+/* Someone who has asked for less motion gets the edge without the chase. */
 @media (prefers-reduced-motion: reduce) {
-  .search-ring::before { animation: none; }
+  .search-ring-comet { animation: none; }
 }
 
 /* Paper has no use for it. */
 @media print {
-  .search-ring::before { display: none; }
+  .search-ring-svg { display: none; }
 }

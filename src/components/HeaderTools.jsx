@@ -198,6 +198,30 @@ export function GlobalSearch({ customers, items, invoices, setPage, setSearchPre
           word "Search" is redundant; the space is better spent saying WHAT
           is searchable. The full list stays in the aria-label, which has no
           width limit. */}
+      {/* The running edge. An SVG stroke rather than a gradient background,
+          because the light has to follow the PERIMETER: a conic gradient
+          sweeps by angle, which on a short wide box bunches the colour at the
+          ends and reads as a circle wiping over a rectangle.
+          pathLength="100" renormalises the perimeter, so the dash lengths in
+          CSS are percentages of it and the light runs at the same speed and
+          size whatever width the field ends up. */}
+      <svg className="search-ring-svg" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="search-ring-gradient" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="var(--t-accent-from)" />
+            <stop offset="30%" stopColor="var(--t-accent-blue)" />
+            <stop offset="55%" stopColor="var(--t-accent-to)" />
+            <stop offset="80%" stopColor="var(--t-accent-amber)" />
+            <stop offset="100%" stopColor="var(--t-accent-green)" />
+          </linearGradient>
+        </defs>
+        <rect
+          className="search-ring-comet"
+          x="1" y="1" width="calc(100% - 2px)" height="calc(100% - 2px)"
+          rx="11" pathLength="100"
+        />
+      </svg>
+
       <input
         ref={triggerRef}
         type="search"
