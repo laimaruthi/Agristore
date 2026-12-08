@@ -1090,30 +1090,35 @@ export default function InvoicesPage({
     
     return withOverlay(
       <div className="space-y-5">
-        <div className="flex items-center justify-between no-print">
-          <div className="flex items-center gap-3">
-            <button onClick={() => setView("list")} className="text-emerald-500/50 hover:text-emerald-300 font-semibold text-sm px-3 py-1.5 rounded-lg hover:bg-emerald-900/40">← Back</button>
-            <h1 className="text-xl font-bold text-emerald-100">Invoice {sel.id}</h1>
+        {/* Wraps as a whole rather than squeezing its contents. Measured at a
+            1100px window every control was crushed below its own width: the
+            title over three lines, "Download PDF" over two, and "Simple"
+            broken into four — one letter per line — leaving buttons between
+            28px and 62px tall in the same row. */}
+        <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+          <div className="flex items-center gap-3 min-w-0">
+            <button onClick={() => setView("list")} className="shrink-0 whitespace-nowrap text-emerald-500/50 hover:text-emerald-300 font-semibold text-sm px-3 py-1.5 rounded-lg hover:bg-emerald-900/40">← Back</button>
+            <h1 className="text-xl font-bold text-emerald-100 whitespace-nowrap truncate">Invoice {sel.id}</h1>
             <Badge color={sel.status === "paid" ? "green" : sel.status === "partial" ? "yellow" : "red"}>{sel.status}</Badge>
           </div>
-          <div className="flex gap-2 items-center">
+          <div className="flex flex-wrap gap-2 items-center">
             {/* Invoice Format Toggle */}
-            <div className="flex rounded-lg border border-emerald-700/30 overflow-hidden">
+            <div className="flex shrink-0 rounded-lg border border-emerald-700/30 overflow-hidden">
               <button 
                 onClick={() => setInvoiceFormat("simple")}
-                className={`px-3 py-1.5 text-xs font-semibold ${invoiceFormat === "simple" ? "bg-emerald-600 text-white" : "bg-emerald-900/30 text-emerald-400"}`}
+                className={`px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${invoiceFormat === "simple" ? "bg-emerald-600 text-white" : "bg-emerald-900/30 text-emerald-400"}`}
               >
                 Simple
               </button>
               <button 
                 onClick={() => setInvoiceFormat("gst")}
-                className={`px-3 py-1.5 text-xs font-semibold ${invoiceFormat === "gst" ? "bg-emerald-600 text-white" : "bg-emerald-900/30 text-emerald-400"}`}
+                className={`px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${invoiceFormat === "gst" ? "bg-emerald-600 text-white" : "bg-emerald-900/30 text-emerald-400"}`}
               >
                 GST Tax Invoice
               </button>
             </div>
             {canEditInvoice && <Btn variant="outline" size="sm" onClick={() => openEditInv(sel)}>✏️ Edit</Btn>}
-            {canDelete && <button onClick={() => setDeleteConfirm(sel)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl text-red-400 border border-red-800/30 hover:bg-red-900/30 transition-colors"><Icon name="trash" size={14} /> Delete</button>}
+            {canDelete && <button onClick={() => setDeleteConfirm(sel)} className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl text-red-400 border border-red-800/30 hover:bg-red-900/30 transition-colors"><Icon name="trash" size={14} /> Delete</button>}
             <Btn variant="outline" size="sm" onClick={printInvoice}>🖨 Print</Btn>
             <Btn variant="outline" size="sm" disabled={sharing} onClick={() => downloadInvoicePdf(sel)}>⬇ Download PDF</Btn>
             <Btn size="sm" disabled={sharing} onClick={() => shareInvoiceWhatsApp(sel)}><Icon name="whatsapp" size={15} /> WhatsApp</Btn>

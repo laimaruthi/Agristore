@@ -544,13 +544,15 @@ export default function PurchasesPage({
     const { subtotal: dSubtotal, cgst: dCgst, sgst: dSgst, totalTax: dTax, payable: dTotal, roundOff: dRoundOff } = documentFigures(sel);
     return withOverlay(
       <div className="space-y-5">
-        <div className="flex items-center justify-between no-print">
-          <div className="flex items-center gap-3">
-            <button onClick={() => setView("list")} className="text-emerald-500/50 hover:text-emerald-300 font-semibold text-sm px-3 py-1.5 rounded-lg hover:bg-emerald-900/40">← Back</button>
-            <h1 className="text-xl font-bold text-emerald-100">Purchase {sel.id}</h1>
+        {/* Same as the invoice detail toolbar: wraps as a row rather than
+            crushing its own controls at a narrow window. */}
+        <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+          <div className="flex items-center gap-3 min-w-0">
+            <button onClick={() => setView("list")} className="shrink-0 whitespace-nowrap text-emerald-500/50 hover:text-emerald-300 font-semibold text-sm px-3 py-1.5 rounded-lg hover:bg-emerald-900/40">← Back</button>
+            <h1 className="text-xl font-bold text-emerald-100 whitespace-nowrap truncate">Purchase {sel.id}</h1>
             <Badge color={sel.status === "paid" ? "green" : sel.status === "partial" ? "yellow" : "red"}>{sel.status}</Badge>
           </div>
-          <div className="flex gap-2 items-center">
+          <div className="flex flex-wrap gap-2 items-center">
             <div className="flex rounded-lg border border-emerald-700/30 overflow-hidden no-print">
               <button onClick={() => setPurchaseFormat("simple")}
                 className={`px-3 py-1.5 text-xs font-semibold ${purchaseFormat === "simple" ? "bg-emerald-600 text-white" : "bg-emerald-900/30 text-emerald-400"}`}>
