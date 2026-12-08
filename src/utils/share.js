@@ -9,6 +9,24 @@ import { fmtCurrency, fmtDate, num, lineBaseR, lineCgst, lineSgst, documentTotal
 const isElectron = () => typeof window !== "undefined" && window.electronAPI?.isElectron === true;
 
 /**
+ * The paste shortcut, named for the machine it is being read on.
+ *
+ * The toast that tells you the PDF is on the clipboard said "Ctrl+V" on every
+ * platform. On a Mac that does nothing at all, so the instruction read as the
+ * feature being broken — the PDF was on the clipboard the whole time and the
+ * key named for pasting it did not paste.
+ *
+ * Falls back to Ctrl+V when the platform is unknown, which is the right guess:
+ * the app ships to Windows.
+ */
+export function pasteShortcut() {
+  const platform = (typeof window !== "undefined" && window.electronAPI?.platform)
+    || (typeof navigator !== "undefined" && (navigator.userAgentData?.platform || navigator.platform))
+    || "";
+  return /mac|darwin/i.test(platform) ? "\u2318V" : "Ctrl+V";
+}
+
+/**
  * Indian mobile numbers are stored however the user typed them: spaces,
  * dashes, a leading 0, or already with +91. wa.me wants digits only, country
  * code included and no plus sign.
@@ -126,13 +144,46 @@ export async function openExternal(url) {
  * we still open WhatsApp with the text, because the summary alone is useful and
  * silently doing nothing would be worse.
  */
+/**
+ * Put a saved PDF on the clipboard as a FILE, so the chat can be finished
+ * with one paste. Returns false when the platform or the shell will not do
+ * it, which is a normal outcome and not an error worth showing.
+ */
+export async function copyFileToClipboard(filePath) {
+  if (!isElectron() || !window.electronAPI.copyFileToClipboard) return { success: false };
+  try {
+    return await window.electronAPI.copyFileToClipboard(filePath);
+  } catch {
+    return { success: false };
+  }
+}
+
+/**
+ * Share a document on WhatsApp.
+ *
+ * A wa.me link carries TEXT and nothing else — WhatsApp offers no parameter
+ * for an attachment, so "open the chat with the PDF already on it" is not
+ * possible from a link on any platform. What is possible is to have the file
+ * already on the clipboard when the chat opens, so sending it is one paste.
+ *
+ * The PDF is saved either way. If the clipboard takes it, the folder is NOT
+ * opened — a window popping up over the chat you are about to type in is
+ * noise once the file is already in hand. If the clipboard refuses, the file
+ * is revealed instead, which is the older behaviour and still works.
+ */
 export async function shareViaWhatsApp({ phone, message, suggestedName, withPdf = true }) {
   let pdf = { success: false, canceled: true };
+  let clipboard = { success: false };
+
   if (withPdf) {
     // Silent: straight to Downloads, no dialog in the middle of a share.
     pdf = await exportPdf(suggestedName, { silent: true });
-    if (pdf.success && pdf.filePath) await revealFile(pdf.filePath);
+    if (pdf.success && pdf.filePath) {
+      clipboard = await copyFileToClipboard(pdf.filePath);
+      if (!clipboard.success) await revealFile(pdf.filePath);
+    }
   }
+
   await openExternal(whatsappUrl(phone, message));
-  return pdf;
+  return { ...pdf, clipboard: clipboard.success };
 }

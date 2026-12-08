@@ -13,7 +13,7 @@ export const ROLES = {
     description: "Full access to all features",
     permissions: [
       "dashboard", "customers", "items", "invoices",
-      "purchases", "other_expenses", "reports", "users", "settings",
+      "purchases", "other_expenses", "reports", "gst_returns", "users", "settings",
       "delete_items", "delete_customers", "delete_invoices",
       "edit_invoices", "edit_price",
       "view_financials",
@@ -55,6 +55,7 @@ export const PAGE_PERMISSION = {
   purchases: "purchases",
   otherExpenses: "other_expenses",
   reports: "reports",
+  gstReturns: "gst_returns",
   users: "users",
   settings: "settings",
 };

@@ -1375,3 +1375,63 @@ input[type="search"]::-webkit-search-decoration {
   .cv-metric { animation: none; }
   .kpi-tile  { animation: none !important; opacity: 1; }
 }
+
+/* ── Sticky document toolbar ───────────────────────────────────────────────
+   The Back / Edit / Delete / Print / Download / WhatsApp row on an invoice or
+   purchase. A full tax invoice is long — items, tax breakdown, payment
+   history, terms — so by the time you have read to the bottom, every control
+   for acting on it is a full page-scroll away.
+
+   It sticks BELOW the app header, never under it: --app-header-h is measured
+   from the real element (see measureHeader in App.jsx) because the header
+   changes height with the window and with the store name. The fallback is
+   the header at its measured desktop size (105px), used for the first paint before the
+   observer has reported and by any engine without ResizeObserver.
+
+   z-index sits under the header's 30 and above the page's own cards, so the
+   order of overlap is header → toolbar → document. Modals are higher still
+   and are unaffected.
+
+   Once pinned, the toolbar's top edge meets the header's bottom edge — there
+   is no strip between them for content to show through. What DOES pass
+   underneath is the document itself, which is why the bar needs an opaque
+   ground of its own rather than inheriting the page's. */
+.doc-toolbar {
+  position: sticky;
+  top: var(--app-header-h, 105px);
+  z-index: 20;
+  /* The HEADER's material, not the page's. --t-main-bg is half transparent
+     (measured: rgba(15,36,16,.5)) and the invoice was legible straight
+     through the toolbar. The header solves the same problem with a 90%
+     ground plus a blur, and borrowing it means that when the bar pins flush
+     under the header the two read as one piece of chrome rather than two
+     slightly different greens. */
+  background: var(--t-header-bg);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  /* The rule and the shadow are what separate a pinned bar from the document
+     sliding beneath it. Without them the buttons appear to float on the
+     invoice. */
+  border-bottom: 1px solid var(--t-card-border);
+  box-shadow: 0 6px 14px -10px rgba(0, 0, 0, 0.55);
+  /* Cancels main's padding so the ground runs the full width of the content
+     column and up to the header, leaving no strip for the document to show
+     through once pinned.
+     The vertical padding is deliberately SMALLER than the gutter it replaces:
+     matching it made an 81px bar which, under a 105px header, spent 186px of
+     an 881px window on chrome before the invoice started. */
+  margin: calc(var(--doc-toolbar-gutter) * -1) calc(var(--doc-toolbar-gutter) * -1) 0;
+  padding: 0.625rem var(--doc-toolbar-gutter);
+  --doc-toolbar-gutter: 0.75rem;   /* main's p-3 */
+}
+
+@media (min-width: 768px) {
+  .doc-toolbar { --doc-toolbar-gutter: 1.5rem; }   /* main's md:p-6 */
+}
+
+/* Printing renders the document only; the toolbar is already .no-print, but
+   a sticky element in a print context can still reserve space in some
+   engines, so it is taken out of flow explicitly. */
+@media print {
+  .doc-toolbar { position: static; box-shadow: none; }
+}

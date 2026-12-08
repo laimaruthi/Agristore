@@ -9,7 +9,7 @@ import {
 import { CategoryField, ManageCategoriesModal, InclusivePriceField } from "../components/FormComponents";
 import { fmtCurrency, fmtDate, fmtDateTime, today, nowTimestamp, newId, exportCSV, num, round2, lineReceived, receiptStatus, amountInWords, lineBaseR, lineCgst, lineSgst, lineTotalR, documentTotals, documentFigures, gstRate, splitInclusive, exclusiveFromInclusive } from "../utils/helpers";
 import { createBatch } from "../services/batchTracking";
-import { buildPurchaseMessage, shareViaWhatsApp, exportPdf, pdfFileName } from "../utils/share";
+import { buildPurchaseMessage, shareViaWhatsApp, exportPdf, pdfFileName, pasteShortcut } from "../utils/share";
 import riceIcon from "../assets/sheaf-of-rice.png";
 import DocWatermark from "../components/DocWatermark";
 import TransactionSuccess from "../components/TransactionSuccess";
@@ -377,10 +377,15 @@ export default function PurchasesPage({
         message: buildPurchaseMessage(pur, { storeName: storeInfo?.name, company: comp }),
         suggestedName: pdfFileName("Purchase", pur.id),
       });
+      // Three different outcomes, and saying the wrong one wastes the moment
+      // the chat is open: the file is on the clipboard, or it is saved and
+      // showing in a folder, or there is no PDF and only the summary went.
       showToast(
-        pdf?.success
-          ? "PDF saved and WhatsApp opened — drag the file into the chat"
-          : "WhatsApp opened with the purchase summary",
+        pdf?.clipboard
+          ? `Purchase PDF copied — press ${pasteShortcut()} in the chat to attach it`
+          : pdf?.success
+            ? "PDF saved and WhatsApp opened — drag the file into the chat"
+            : "WhatsApp opened with the purchase summary",
         "success"
       );
     } finally { setSharing(false); }
@@ -431,7 +436,14 @@ export default function PurchasesPage({
           {compId && (() => { const c = companies.find((x) => x.id === compId); return c ? <div className="text-xs text-emerald-400 bg-emerald-900/20 p-3 rounded-xl border border-emerald-700/20">📍 {c.address}{c.gstin ? ` · GSTIN: ${c.gstin}` : ""}</div> : null; })()}
           <div className="border-t border-emerald-800/30 pt-5">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="font-bold text-emerald-200">Add Items</h3>
+              <h3 className="font-bold text-emerald-200">
+                Add Items
+                {purItems.length > 0 && (
+                  <span className="ml-2 text-xs font-semibold text-emerald-500/60 tabular-nums">
+                    {purItems.length} {purItems.length === 1 ? "line" : "lines"}
+                  </span>
+                )}
+              </h3>
               <Btn variant="outline" size="sm" onClick={() => { setNewItemForm({ ...BLANK_ITEM(), category: safePurchaseCategories[0] || "" }); setShowAddItem(true); }}>+ New Item</Btn>
             </div>
             {(purchaseItems || []).length === 0 && <div className="text-xs text-amber-400 bg-amber-900/20 px-3 py-2 rounded-xl border border-amber-700/20 mb-3">No purchase items yet. Click "+ New Item" to add your first purchase item.</div>}
@@ -468,12 +480,17 @@ export default function PurchasesPage({
             {addItemId && (() => { const it = (purchaseItems || []).find((i) => String(i.id) === String(addItemId)); return it ? <div className="text-xs text-emerald-500/60 mb-2 bg-emerald-900/20 px-3 py-1.5 rounded-lg border border-emerald-700/20">Default Price: <strong>{fmtCurrency(it.price)}</strong>{addPurName !== it.name ? <span className="ml-2 text-amber-400">Name changed from "{it.name}"</span> : ""}{addPurPrice !== "" && Number(addPurPrice) !== it.price ? <span className="ml-2 text-amber-400">Price differs from default</span> : ""}</div> : null; })()}
             {lineError && <div className="flex items-center gap-2 bg-red-900/20 border border-red-800/30 text-red-400 text-xs font-semibold px-3 py-2 rounded-xl mb-3">⚠️ {lineError}</div>}
             {purItems.length > 0 && (
+              // Bounded and numbered, the same as the invoice item table —
+              // a long purchase otherwise pushes the totals and Create Purchase
+              // below the fold. The sticky header anchors to this scroller.
               <div className="card overflow-hidden mb-4">
+                <div className="max-h-[26rem] overflow-y-auto">
                 <table className="w-full text-sm">
-                  <thead className="thead-sticky"><tr>{["Item", "Qty", "Price", "Disc%", "Base", "Tax", "Total", ""].map((h) => <th key={h} className="text-left px-3 py-2 text-xs font-bold text-emerald-500/50">{h}</th>)}</tr></thead>
+                  <thead className="thead-sticky"><tr>{["#", "Item", "Qty", "Price", "Disc%", "Base", "Tax", "Total", ""].map((h) => <th key={h} className={`px-3 py-2 text-xs font-bold text-emerald-500/50 ${h === "#" ? "w-10 text-center" : "text-left"}`}>{h}</th>)}</tr></thead>
                   <tbody className="divide-y divide-emerald-800/30">
                     {purItems.map((l, i) => (
                       <tr key={i}>
+                        <td className="px-3 py-2.5 text-center text-xs font-semibold text-emerald-500/50 tabular-nums">{i + 1}</td>
                         <td className="px-3 py-2.5">{l.name}</td>
                         <td className="px-3 py-2.5">{l.qty}</td>
                         <td className="px-3 py-2.5">{fmtCurrency(l.price)}</td>
@@ -486,6 +503,7 @@ export default function PurchasesPage({
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
             <div className="flex items-start justify-between gap-6 flex-wrap">
@@ -511,7 +529,7 @@ export default function PurchasesPage({
               </div>
             </div>
           </div>
-          <div className="flex gap-2 pt-2"><Btn onClick={savePurchase} disabled={!compId || purItems.length === 0}>Create Purchase</Btn><Btn variant="secondary" onClick={() => setView("list")}>Cancel</Btn></div>
+          <div className="flex justify-center gap-2 pt-2"><Btn onClick={savePurchase} disabled={!compId || purItems.length === 0}>Create Purchase</Btn><Btn variant="secondary" onClick={() => setView("list")}>Cancel</Btn></div>
         </div>
         {/* Add New Purchase Item Modal */}
         {showAddItem && (
@@ -546,7 +564,7 @@ export default function PurchasesPage({
       <div className="space-y-5">
         {/* Same as the invoice detail toolbar: wraps as a row rather than
             crushing its own controls at a narrow window. */}
-        <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+        <div className="doc-toolbar flex flex-wrap items-center justify-between gap-3 no-print">
           <div className="flex items-center gap-3 min-w-0">
             <button onClick={() => setView("list")} className="shrink-0 whitespace-nowrap text-emerald-500/50 hover:text-emerald-300 font-semibold text-sm px-3 py-1.5 rounded-lg hover:bg-emerald-900/40">← Back</button>
             <h1 className="text-xl font-bold text-emerald-100 whitespace-nowrap truncate">Purchase {sel.id}</h1>

@@ -30,7 +30,7 @@ import {
 } from "../utils/helpers";
 import { consumeStockFIFO } from "../services/batchTracking";
 import { can } from "../utils/permissions";
-import { buildInvoiceMessage, shareViaWhatsApp, exportPdf, pdfFileName } from "../utils/share";
+import { buildInvoiceMessage, shareViaWhatsApp, exportPdf, pdfFileName, pasteShortcut } from "../utils/share";
 
 // ── Printed-document palette ──────────────────────────────────────────────────
 // Deliberately NOT the app theme. A customer's tax invoice shouldn't turn pink
@@ -436,10 +436,15 @@ export default function InvoicesPage({
         message: buildInvoiceMessage(inv, { storeName: storeInfo?.name, customer: cust }),
         suggestedName: pdfFileName("Invoice", inv.id),
       });
+      // Three different outcomes, and saying the wrong one wastes the moment
+      // the chat is open: the file is on the clipboard, or it is saved and
+      // showing in a folder, or there is no PDF and only the summary went.
       showToast(
-        pdf?.success
-          ? "PDF saved and WhatsApp opened — drag the file into the chat"
-          : "WhatsApp opened with the invoice summary",
+        pdf?.clipboard
+          ? `Invoice PDF copied — press ${pasteShortcut()} in the chat to attach it`
+          : pdf?.success
+            ? "PDF saved and WhatsApp opened — drag the file into the chat"
+            : "WhatsApp opened with the invoice summary",
         "success"
       );
     } finally { setSharing(false); }
@@ -934,7 +939,14 @@ export default function InvoicesPage({
           )}
           
           <div className="border-t border-emerald-800/30 pt-5">
-            <h3 className="font-bold text-emerald-200 mb-3">Add Items</h3>
+            <div className="flex items-baseline justify-between gap-3 mb-3">
+              <h3 className="font-bold text-emerald-200">Add Items</h3>
+              {invItems.length > 0 && (
+                <span className="text-xs font-semibold text-emerald-500/60 tabular-nums">
+                  {invItems.length} {invItems.length === 1 ? "line" : "lines"}
+                </span>
+              )}
+            </div>
             <div className="flex gap-2 mb-2">
               <ItemCombobox items={items} value={addItemId} onChange={(v) => { setAddItemId(v); setLineError(""); }} />
               <input type="number" min={1} value={addQty} onChange={(e) => { setAddQty(e.target.value); setLineError(""); }} className="w-24 border border-emerald-700/30 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-emerald-900/20" placeholder="Qty" />
@@ -947,12 +959,22 @@ export default function InvoicesPage({
               </div>
             )}
             {invItems.length > 0 && (
+              // There is no cap on how many lines an invoice may carry, so the
+              // table has to be the thing that is bounded. Without this a
+              // twenty-line sale pushed the totals, the payment fields and the
+              // Create button off the bottom of the screen, and the counter had
+              // to scroll the whole page to finish the bill.
+              //
+              // The header is already position:sticky, which now anchors to this
+              // scroller rather than the page, so the columns stay labelled.
               <div className="card overflow-hidden mb-4">
+                <div className="max-h-[26rem] overflow-y-auto">
                 <table className="w-full text-sm">
-                  <thead className="thead-sticky"><tr>{["Item", "Qty", "Price", "Disc%", "Base", "Tax", "Total", "Delivery", ""].map((h) => <th key={h} className="text-left px-3 py-2 text-xs font-bold text-emerald-500/50">{h}</th>)}</tr></thead>
+                  <thead className="thead-sticky"><tr>{["#", "Item", "Qty", "Price", "Disc%", "Base", "Tax", "Total", "Delivery", ""].map((h) => <th key={h} className={`px-3 py-2 text-xs font-bold text-emerald-500/50 ${h === "#" ? "w-10 text-center" : "text-left"}`}>{h}</th>)}</tr></thead>
                   <tbody className="divide-y divide-emerald-800/30">
                     {invItems.map((l, i) => (
                       <tr key={i}>
+                        <td className="px-3 py-2.5 text-center text-xs font-semibold text-emerald-500/50 tabular-nums">{i + 1}</td>
                         <td className="px-3 py-2.5">{l.name}</td>
                         <td className="px-3 py-2.5">
                           <div className="inline-flex items-center gap-1">
@@ -999,6 +1021,7 @@ export default function InvoicesPage({
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
             <div className="flex items-start justify-between gap-6 flex-wrap">
@@ -1057,7 +1080,7 @@ export default function InvoicesPage({
           {b2bMode && !hasGstin(buyerGstin) && (
             <p className="text-xs text-amber-400">A B2B invoice needs the buyer's GSTIN before it can be raised.</p>
           )}
-          <div className="flex gap-2 pt-2"><Btn onClick={saveInvoice} disabled={!custId || invItems.length === 0 || (b2bMode && !hasGstin(buyerGstin))}>{`Create ${supplyType} Invoice`}</Btn><Btn variant="secondary" onClick={() => setView("list")}>Cancel</Btn></div>
+          <div className="flex justify-center gap-2 pt-2"><Btn onClick={saveInvoice} disabled={!custId || invItems.length === 0 || (b2bMode && !hasGstin(buyerGstin))}>{`Create ${supplyType} Invoice`}</Btn><Btn variant="secondary" onClick={() => setView("list")}>Cancel</Btn></div>
         </div>
       </div>
     );
@@ -1095,7 +1118,7 @@ export default function InvoicesPage({
             title over three lines, "Download PDF" over two, and "Simple"
             broken into four — one letter per line — leaving buttons between
             28px and 62px tall in the same row. */}
-        <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+        <div className="doc-toolbar flex flex-wrap items-center justify-between gap-3 no-print">
           <div className="flex items-center gap-3 min-w-0">
             <button onClick={() => setView("list")} className="shrink-0 whitespace-nowrap text-emerald-500/50 hover:text-emerald-300 font-semibold text-sm px-3 py-1.5 rounded-lg hover:bg-emerald-900/40">← Back</button>
             <h1 className="text-xl font-bold text-emerald-100 whitespace-nowrap truncate">Invoice {sel.id}</h1>

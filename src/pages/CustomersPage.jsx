@@ -666,7 +666,29 @@ export function CustomersPage({
                       <td className="px-4 py-3">
                         <div className="row-actions flex gap-1.5 flex-nowrap">
                           {totalDue > 0 && canEdit && (
-                            <button onClick={() => setQuickPayCustomer(c)} className="px-3 py-1.5 rounded-xl text-xs font-bold text-white shadow-md inline-flex items-center gap-1.5" style={{ background:"linear-gradient(135deg,#f59e0b,#d97706)" }}>💵 Pay</button>
+                            // Two fixes in one button.
+                            //
+                            // CONTRAST: it was amber-500 -> amber-600 under a
+                            // white label — 2.15:1 and 3.19:1, both under the
+                            // 4.5 floor. It escaped the earlier sweep because
+                            // that corrected the amber utility CLASSES and
+                            // this gradient is written inline. The stops are the
+                            // corrected amber now: 4.52:1 and 7.09:1.
+                            //
+                            // WIDTH: the banknote was costing about twenty
+                            // pixels in the one column that had none to spare.
+                            // On an overdue row this is the fourth button, and
+                            // the table already needed 1202px in a 1126px
+                            // window, so Delete fell off the right-hand edge
+                            // entirely. The amber already says what this is.
+                            <button
+                              onClick={() => setQuickPayCustomer(c)}
+                              title={`Record a payment for ${c.name}`}
+                              className="px-3 py-1.5 rounded-xl text-xs font-bold text-white shadow-md inline-flex items-center"
+                              style={{ background: "linear-gradient(135deg,#b26205,#92400e)" }}
+                            >
+                              Pay
+                            </button>
                           )}
                           <Btn size="sm" variant="secondary" onClick={() => setHistoryCustomer(historyCustomer?.id === c.id ? null : c)}>📋 History</Btn>
                           {canEdit && <Btn size="sm" variant="outline" onClick={() => openEdit(c)}>Edit</Btn>}

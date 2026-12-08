@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Document export / share
   exportPDF: (suggestedName, opts) => ipcRenderer.invoke('export-pdf', { suggestedName, silent: !!opts?.silent }),
   showItemInFolder: (filePath) => ipcRenderer.invoke('show-item-in-folder', filePath),
+  // Puts a saved PDF on the clipboard as a FILE, so one Ctrl+V attaches it in
+  // WhatsApp instead of the user dragging it out of a folder.
+  copyFileToClipboard: (filePath) => ipcRenderer.invoke('clipboard-copy-file', filePath),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   
   // License operations

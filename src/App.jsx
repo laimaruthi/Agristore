@@ -47,6 +47,7 @@ import { expiryWarning } from "./utils/licenseWarning";
 import Sidebar from "./pages/Sidebar";
 import StoreSettingsPage from "./pages/StoreSettingsPage";
 import ReportsPage from "./pages/ReportsPage";
+import GstReturnsPage from "./pages/GstReturnsPage";
 import OtherExpensesPage from "./pages/OtherExpensesPage";
 
 // ── ✅ Error Boundary Component ───────────────────────────────────────────────
@@ -1982,6 +1983,28 @@ export default function App() {
   const [authReady, setAuthReady] = useState(!isFirebaseConfigured); // true immediately if no Firebase
   const [page, setPage] = useState("dashboard");
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  // ── The header's height, published as --app-header-h ──────────────────────
+  // A document toolbar sticks BELOW the header, not at the top of the
+  // viewport, so it needs to know how tall the header is. That is not a
+  // constant: the header is taller when the store name is long enough to
+  // wrap and shorter on a narrow window, and a hardcoded offset leaves
+  // either a visible gap or the toolbar sliding under the header.
+  //
+  // A callback ref rather than useRef + useEffect, because the header is not
+  // mounted on the login or activation screens — an effect with [] deps would
+  // measure a null ref once and never run again after signing in.
+  const headerObserver = useRef(null);
+  const measureHeader = useCallback((el) => {
+    if (headerObserver.current) { headerObserver.current.disconnect(); headerObserver.current = null; }
+    if (!el) return;
+    const apply = () => document.documentElement.style.setProperty(
+      "--app-header-h", `${Math.round(el.getBoundingClientRect().height)}px`);
+    apply();
+    if (typeof ResizeObserver === "undefined") return;   // jsdom, old engines
+    headerObserver.current = new ResizeObserver(apply);
+    headerObserver.current.observe(el);
+  }, []);
   const [itemsStockFilter, setItemsStockFilter] = useState("all"); // For navigating from dashboard with filter
   
   // ✅ CRASH RECOVERY: Track if app crashed last time
@@ -2676,6 +2699,7 @@ export default function App() {
       case "users": return <UsersPage {...props} />;
       case "otherExpenses": return <OtherExpensesPage otherExpenses={otherExpenses} setOtherExpenses={setOtherExpenses} addActivity={addActivity} user={currentUser} storeInfo={storeInfo} />;
       case "reports": return <ReportsPage invoices={invoices} purchases={purchases} customers={customers} items={items} otherExpenses={otherExpenses} storeInfo={storeInfo} />;
+      case "gstReturns": return <GstReturnsPage invoices={invoices} purchases={purchases} customers={customers} items={items} storeInfo={storeInfo} />;
       case "settings": return <StoreSettingsPage {...settingsProps} />;
       default: return renderDashboard();
     }
@@ -2779,7 +2803,7 @@ export default function App() {
             take the width it is actually given, and the scrollers inside it
             handle their own content. */}
         <div className="ml-56 flex-1 flex flex-col min-h-screen min-w-0">
-          <header className="t-header border-b px-3 md:px-6 py-7 flex items-center justify-between no-print shadow-sm sticky top-0 z-30" style={{ backdropFilter:"blur(14px)" }} role="banner">
+          <header ref={measureHeader} className="t-header border-b px-3 md:px-6 py-7 flex items-center justify-between no-print shadow-sm sticky top-0 z-30" style={{ backdropFilter:"blur(14px)" }} role="banner">
             <div className="flex items-center gap-3 min-w-0">
               <button onClick={() => setMobileOpen(true)} className="mobile-menu-btn items-center justify-center w-9 h-9 rounded-lg t-secondary text-xl flex-shrink-0 hover:opacity-80" aria-label="Open mobile menu" aria-expanded={mobileOpen}>☰</button>
               {/* Store branding (icon + name + subtitle) */}

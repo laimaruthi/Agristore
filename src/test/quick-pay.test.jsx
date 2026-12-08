@@ -48,7 +48,11 @@ function renderPage(invoices) {
 }
 
 const openQuickPay = () => fireEvent.click(
-  screen.getAllByRole('button').find((b) => /^\s*💵?\s*Pay\s*$/.test(b.textContent.trim()))
+  screen.getAllByRole('button')
+    // The banknote is optional — it was dropped to buy back width in the
+    // actions column. Grouped, because a bare `💵?` makes only the LOW
+    // surrogate optional and so still demands half an emoji.
+    .find((b) => /^(?:💵\s*)?Pay$/u.test(b.textContent.trim()))
 );
 const titles = () => [...document.querySelectorAll('#modal-title')].map((t) => t.textContent);
 

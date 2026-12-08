@@ -173,6 +173,70 @@ ipcMain.handle('save-backup-file', async (event, data) => {
 // Render the current window to PDF. The app's @media print rules hide
 // everything except the document node, so what lands in the file is the
 // invoice or purchase on its own — the same thing the printer would produce.
+// ── Put a FILE on the clipboard ──────────────────────────────────────────────
+// So the WhatsApp share can be finished with one Ctrl+V instead of a drag.
+//
+// Not done through Electron's clipboard: writeBuffer() registers a CUSTOM
+// clipboard format by name on Windows, so a buffer written as "CF_HDROP"
+// becomes a private format called CF_HDROP that no other application reads.
+// Copying a file is an OS-level operation and is delegated to the OS:
+//
+//   Windows  Set-Clipboard -LiteralPath   (sets the real CF_HDROP)
+//   macOS    Finder's clipboard, as an alias
+//
+// The path arrives from our own renderer, but it is still validated here
+// rather than trusted: main is the privileged side, and "the caller is our
+// code" stops being true the moment anything can inject into the page. It
+// must be an existing file, a PDF, and inside a directory this app writes to.
+// It is passed through the environment rather than interpolated into a
+// command line, so a quote or a semicolon in a filename cannot become script.
+const { execFile } = require('child_process');
+
+function copyFileToClipboard(filePath) {
+  return new Promise((resolve) => {
+    try {
+      if (typeof filePath !== 'string' || !filePath) {
+        return resolve({ success: false, error: 'No file given' });
+      }
+      const resolved = path.resolve(filePath);
+      if (path.extname(resolved).toLowerCase() !== '.pdf') {
+        return resolve({ success: false, error: 'Only PDFs may be copied' });
+      }
+      const allowed = [app.getPath('downloads'), app.getPath('temp'), app.getPath('userData')]
+        .map((d) => path.resolve(d) + path.sep);
+      if (!allowed.some((dir) => resolved.startsWith(dir))) {
+        return resolve({ success: false, error: 'File is outside the app\'s own folders' });
+      }
+      if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+        return resolve({ success: false, error: 'File not found' });
+      }
+
+      const env = { ...process.env, AGRI_CLIP_FILE: resolved };
+      // A clipboard copy must never be the reason a share hangs: if the shell
+      // does not answer quickly the caller falls back to revealing the file.
+      const opts = { env, timeout: 4000, windowsHide: true };
+      const done = (err) => resolve(err ? { success: false, error: err.message } : { success: true, filePath: resolved });
+
+      if (process.platform === 'win32') {
+        execFile('powershell', [
+          '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden',
+          '-Command', 'Set-Clipboard -LiteralPath $env:AGRI_CLIP_FILE',
+        ], opts, done);
+      } else if (process.platform === 'darwin') {
+        execFile('osascript', [
+          '-e', 'tell application "Finder" to set the clipboard to (POSIX file (system attribute "AGRI_CLIP_FILE") as alias)',
+        ], opts, done);
+      } else {
+        resolve({ success: false, unsupported: true, error: 'Not supported on this platform' });
+      }
+    } catch (e) {
+      resolve({ success: false, error: e.message });
+    }
+  });
+}
+
+ipcMain.handle('clipboard-copy-file', (event, filePath) => copyFileToClipboard(filePath));
+
 ipcMain.handle('export-pdf', async (event, { suggestedName, silent }) => {
   if (!mainWindow) return { success: false, error: 'No window' };
   try {

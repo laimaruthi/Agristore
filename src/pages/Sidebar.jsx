@@ -17,6 +17,7 @@ export default function Sidebar({ page, setPage, user, storeInfo, mobileOpen, se
     { id: "purchases", label: "Purchase History", icon: "cart" },
     { id: "otherExpenses", label: "Other Expenses", icon: "wallet" },
     { id: "reports", label: "Reports", icon: "reports", flag: "reports_advanced" },
+    { id: "gstReturns", label: "GST Returns", icon: "filing" },
     // Users ("Staff & Roles") and Store Settings now live in the header
     // account menu — see components/AccountMenu.jsx. The sidebar is for the
     // day-to-day pages; those two are rare, manager-only administration.
