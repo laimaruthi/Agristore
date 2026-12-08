@@ -2626,11 +2626,29 @@ export default function App() {
   // Additional props for StoreSettingsPage. THEMES is no longer among them:
   // the theme picker moved to the bottom-left display dock, which takes the
   // palette list directly, so Store Settings has no use for it.
+  // The appearance controls now appear in two places — the bottom-left dock
+  // and the Appearance tab in Store Settings — from one component, so they
+  // cannot drift apart. Both report back here, so both persist identically.
+  const displayProps = {
+    themes: THEMES,
+    currentTheme: themeKey,
+    onPickTheme: (key) => setStoreInfo((prev) => ({ ...(prev || {}), theme: key })),
+    bgPattern,
+    bgGradient,
+    onPickPattern: (key) => setStoreInfo((prev) => ({ ...(prev || {}), bgPattern: key })),
+    onPickGradient: (key) => setStoreInfo((prev) => ({ ...(prev || {}), bgGradient: key })),
+    btnStyle,
+    onPickBtnStyle: (key) => setStoreInfo((prev) => ({ ...(prev || {}), btnStyle: key })),
+    accentMode,
+    onPickAccentMode: (key) => setStoreInfo((prev) => ({ ...(prev || {}), accentMode: key })),
+  };
+
   const settingsProps = {
     ...props,
     LocalBackupSection,
     licenseStatus,
-    onLicenseRenewed: refreshLicense
+    onLicenseRenewed: refreshLicense,
+    displayProps
   };
 
   // Which dashboard layout to mount. Set in Store Settings -> Look & feel.

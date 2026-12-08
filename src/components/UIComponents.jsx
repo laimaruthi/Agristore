@@ -6,8 +6,29 @@ import { createPortal } from 'react-dom';
 import { fmtCurrency, fmtDate, fmtDateTime, nowTimestamp, normalizeGstin, isValidGstin, hasGstin } from '../utils/helpers';
 
 // ── Badge Component ───────────────────────────────────────────────────────────
+// A pill. Two rules it has to keep wherever it is used, both of which it was
+// breaking in the invoice list's status column:
+//
+//   w-fit            — badges are often stacked in a `flex flex-col`, where
+//                      the default align-items:stretch makes every child fill
+//                      the cell. The pills spanned the whole column instead of
+//                      hugging their label, so a one-word status read as a
+//                      wide bar. A set width opts out of that stretch.
+//   whitespace-nowrap — "📦 Delivered" broke between the emoji and the word,
+//                      leaving a two-line pill beside the single-line "✓ Paid"
+//                      above it. A pill that wraps is not a pill.
+//
+// inline-flex + gap aligns the leading glyph with the text properly, rather
+// than relying on the space character inside the label.
 export function Badge({ children, color = "gray" }) {
-  return <span className={`text-xs font-medium px-2 py-0.5 rounded-full badge-${color}`}>{children}</span>;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 w-fit whitespace-nowrap
+                  text-xs font-medium px-2 py-0.5 rounded-full badge-${color}`}
+    >
+      {children}
+    </span>
+  );
 }
 
 // ── Modal Component ───────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@
  */
 import { useState, useRef, useEffect, useMemo } from "react";
 import LicenseRenewal from '../components/LicenseRenewal';
+import DisplayControls from '../components/DisplayControls';
 import { beginBulkWrite, endBulkWrite } from "../services/dataHooks";
 import { Modal, Btn, Input, useToast } from "../components/UIComponents";
 import { today, exportCSV } from "../utils/helpers";
@@ -37,8 +38,40 @@ function StoreSettingsPage({
   GDRIVE_RATE_LIMIT,
   LocalBackupSection,
   licenseStatus,
-  onLicenseRenewed
+  onLicenseRenewed,
+  displayProps
 }) {
+  // ── Sections ────────────────────────────────────────────────────────────
+  // Twelve cards in one flat list ran to nearly three screens, and because
+  // every card was equally prominent the shop's own name sat beside SQLite
+  // maintenance. Worse, half the cards are short — "Theme & Text Size" is a
+  // hundred pixels tall in a seven-hundred-pixel column — so most of the page
+  // was air.
+  //
+  // Grouping them cuts the page to about a screen and lets the short cards
+  // pack side by side instead of each claiming a full-width row. The Save
+  // button stays in the sticky header above the tabs, and the form state lives
+  // in this component, so moving between sections never loses an edit.
+  const SETTINGS_TABS = [
+    { key: "shop", label: "Shop", hint: "Name, GST, reports" },
+    { key: "look", label: "Appearance", hint: "Theme, layout, background" },
+    { key: "data", label: "Backup & Data", hint: "Backups, restore, storage" },
+    { key: "system", label: "System", hint: "Updates, licence, database" },
+  ];
+  const [tab, setTab] = useState(() => {
+    try { return localStorage.getItem("agristore_settings_tab") || "shop"; } catch { return "shop"; }
+  });
+  const pickTab = (key) => {
+    setTab(key);
+    try { localStorage.setItem("agristore_settings_tab", key); } catch { /* nothing breaks */ }
+  };
+  // Appended to a card's own class list, so nothing has to be wrapped or
+  // moved; `hidden` takes it out of the grid entirely rather than leaving a
+  // gap where it was.
+  const onTab = (key) => (tab === key ? "" : "hidden");
+  // For cards that are components and have no class of their own to extend.
+  const wrapTab = (key) => (tab === key ? "contents" : "hidden");
+
   const [form, setForm] = useState(() => {
     const bgFromStorage = localStorage.getItem("bgImage_store") || "";
     return { ...storeInfo, bgImage: bgFromStorage || storeInfo.bgImage };
@@ -429,13 +462,44 @@ function StoreSettingsPage({
         </div>
       </div>
       
-      {/* Two-column grid layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      {/* Section switcher. Scrolls on a narrow window rather than wrapping to
+          a second row, which would push the content down on exactly the
+          screens that have least room. */}
+      <div className="flex gap-2 overflow-x-auto no-print -mx-1 px-1 pb-1" role="tablist" aria-label="Settings sections">
+        {SETTINGS_TABS.map((t) => {
+          const active = tab === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => pickTab(t.key)}
+              className={`flex-shrink-0 px-4 py-2 rounded-xl border text-sm font-semibold transition-all
+                          active:scale-95 ${active
+                            ? "t-btn-grad text-white border-transparent shadow-md"
+                            : "t-border t-secondary hover:opacity-80"}`}
+            >
+              {t.label}
+              <span className={`hidden md:inline ml-2 font-normal text-xs ${active ? "text-white/70" : "t-muted"}`}>
+                {t.hint}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* One grid, three columns on a wide screen. The column wrappers below
+          are `contents`, so every card is a direct grid item and the short
+          ones pack together instead of each taking a full-width row in a
+          hand-balanced column. items-start stops a tall neighbour stretching
+          a short card into empty space. */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5 items-start">
         
         {/* Left Column */}
-        <div className="space-y-5">
+        <div className="contents">
           {/* Store Info */}
-          <div className="card p-5 space-y-4">
+          <div className={`card p-5 space-y-4 ${onTab("shop")}`}>
             <h2 className="font-bold t-primary mb-1">🏪 Store Information</h2>
             <Input label="Store Name" value={form.name} onChange={ff("name")} />
             <Input label="Address" value={form.address} onChange={ff("address")} />
@@ -457,18 +521,23 @@ function StoreSettingsPage({
               live in the dock pinned to the bottom-left corner of every screen
               (components/DisplayDock.jsx). Keeping a second copy here would
               mean two controls for one setting, which is how they drift. */}
-          <div className="card p-5">
-            <h2 className="font-bold t-primary mb-1">🎨 Theme &amp; Text Size</h2>
-            <p className="text-xs t-muted">
-              These moved to the <strong className="t-secondary">palette button in the bottom-left corner</strong>,
-              so they are reachable from any page and by any signed-in user — not just managers.
-            </p>
+          {/* The controls themselves, not a note saying where they went.
+              This card used to read "these moved to the palette button in the
+              bottom-left corner" — a whole card spent apologising, on a tab
+              that was then mostly empty. The dock still exists and is still
+              how a counter user reaches them from any page; this is where a
+              manager looks for them. Same component, so they cannot diverge. */}
+          <div className={`card p-5 ${onTab("look")} xl:row-span-2`}>
+            <div className="flex items-baseline justify-between mb-3">
+              <h2 className="font-bold t-primary">🎨 Appearance</h2>
+              <span className="text-[11px] t-muted">also in the palette button, bottom-left</span>
+            </div>
+            {displayProps
+              ? <DisplayControls {...displayProps} />
+              : <p className="text-xs t-muted">Open the palette button in the bottom-left corner to change the theme.</p>}
           </div>
 
-          {/* Dashboard layout — the one display preference that belongs on this
-              page rather than in the dock, because it changes what the page IS
-              rather than how it looks, and it is a store-wide decision. */}
-          <div className="card p-5">
+          <div className={`card p-5 ${onTab("look")}`}>
             <h2 className="font-bold t-primary mb-1">📊 Dashboard Layout</h2>
             <p className="text-xs t-muted mb-4">
               Applies immediately to everyone who signs in on this store.
@@ -510,7 +579,7 @@ function StoreSettingsPage({
           </div>
 
           {/* ✅ Background Image */}
-          <div className="card p-5">
+          <div className={`card p-5 ${onTab("look")}`}>
             <h2 className="font-bold t-primary mb-1">🖼 Background Image</h2>
             <p className="text-xs t-muted mb-4">Upload a custom background image or remove it to use a solid color.</p>
             <div className="flex items-center gap-4">
@@ -531,7 +600,7 @@ function StoreSettingsPage({
           </div>
 
           {/* ✅ Full Reports Section */}
-          <div className="card p-5">
+          <div className={`card p-5 ${onTab("shop")}`}>
             <h2 className="font-bold text-emerald-200 mb-1">📊 Full Reports</h2>
             <p className="text-xs text-emerald-500/50 mb-4">
               Export complete data reports in CSV format for accounting, analysis, or record keeping.
@@ -703,12 +772,12 @@ function StoreSettingsPage({
         </div>
 
         {/* Right Column */}
-        <div className="space-y-5">
+        <div className="contents">
           {/* App Updates */}
-          <UpdateSettings />
+          <div className={wrapTab("system")}><UpdateSettings /></div>
 
           {/* Data Storage Info */}
-          <div className="card p-5">
+          <div className={`card p-5 ${onTab("data")}`}>
             <div className="flex items-start justify-between gap-3 mb-2">
               <div>
                 <h2 className="font-bold text-emerald-200 mb-1">💾 Data Storage & Cloud Sync</h2>
@@ -733,41 +802,45 @@ function StoreSettingsPage({
               Above the backup section because it is the thing with a deadline
               on it. Store Settings is manager-only, which is the right gate:
               a renewal key is a commercial document, not a counter task. */}
-          <LicenseRenewal
-            status={licenseStatus}
-            onRenewed={onLicenseRenewed}
-            storeName={storeInfo?.name}
-          />
+          <div className={wrapTab("system")}>
+            <LicenseRenewal
+              status={licenseStatus}
+              onRenewed={onLicenseRenewed}
+              storeName={storeInfo?.name}
+            />
+          </div>
 
           {/* ✅ Local Backup Section - Always available */}
+          <div className={wrapTab("data")}>
           <LocalBackupSection 
-            customers={customers}
-            items={items}
-            invoices={invoices}
-            users={users}
-            activity={activity}
-            categories={categories}
-            companies={companies}
-            purchases={purchases}
-            purchaseItems={purchaseItems}
-            purchaseCategories={purchaseCategories}
-            storeInfo={storeInfo}
-            setCustomers={setCustomers}
-            setItems={setItems}
-            setInvoices={setInvoices}
-            setUsers={setUsers}
-            setActivity={setActivity}
-            setCategories={setCategories}
-            setCompanies={setCompanies}
-            setPurchases={setPurchases}
-            setPurchaseItems={setPurchaseItems}
-            setPurchaseCategories={setPurchaseCategories}
-            setStoreInfo={setStoreInfo}
-          />
+              customers={customers}
+              items={items}
+              invoices={invoices}
+              users={users}
+              activity={activity}
+              categories={categories}
+              companies={companies}
+              purchases={purchases}
+              purchaseItems={purchaseItems}
+              purchaseCategories={purchaseCategories}
+              storeInfo={storeInfo}
+              setCustomers={setCustomers}
+              setItems={setItems}
+              setInvoices={setInvoices}
+              setUsers={setUsers}
+              setActivity={setActivity}
+              setCategories={setCategories}
+              setCompanies={setCompanies}
+              setPurchases={setPurchases}
+              setPurchaseItems={setPurchaseItems}
+              setPurchaseCategories={setPurchaseCategories}
+              setStoreInfo={setStoreInfo}
+            />
+          </div>
 
           {/* ✅ SQLite Database Maintenance (Electron only — fully active on Windows) */}
           {window.electronAPI && (
-            <div className="card p-5">
+            <div className={`card p-5 ${onTab("system")}`}>
               <h2 className="font-bold text-emerald-300 mb-1">🗄️ SQLite Database</h2>
               <p className="text-xs text-emerald-500/60 mb-4">
                 Manual <code>.db</code> file backup, restore, and optimisation.
@@ -819,10 +892,10 @@ function StoreSettingsPage({
           )}
 
           {/* ✅ Auto-Backup Section (Windows / Electron only) */}
-          <AutoBackupSection />
+          <div className={wrapTab("data")}><AutoBackupSection /></div>
 
           {/* ✅ Restore Section */}
-          <div className="card p-5">
+          <div className={`card p-5 ${onTab("data")}`}>
             <h2 className="font-bold text-emerald-300 mb-1">🔄 Restore from Backup</h2>
             <p className="text-xs text-emerald-500/50 mb-3">
               Restore your data from a previously downloaded JSON backup file.
