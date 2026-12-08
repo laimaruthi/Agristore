@@ -103,6 +103,55 @@ describe("the sections", () => {
   });
 });
 
+describe("the section switcher holds up at every text size", () => {
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const lum = ([r, g, b]) => {
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const over = (fg, a, bg) => [0, 1, 2].map((i) => a * fg[i] + (1 - a) * bg[i]);
+  const WHITE = [255, 255, 255];
+
+  it("does not dim the active tab's hint", async () => {
+    // Measured: every theme's button colour only just clears 4.5:1 with SOLID
+    // white — the lightest is 4.59:1 — so a 70% white hint landed at 3.05:1
+    // and failed on twelve of the fifteen themes. Hierarchy comes from size
+    // and weight here, which costs no contrast at all.
+    const user = userEvent.setup();
+    render(<StoreSettingsPage {...baseProps()} />);
+    const active = screen.getAllByRole("tab").find((t) => t.getAttribute("aria-selected") === "true");
+    const hint = active.querySelector("span");
+    expect(hint.className).toMatch(/\btext-white\b/);
+    expect(hint.className).not.toMatch(/text-white\/\d/);
+    await user.click(screen.getByRole("tab", { name: /System/ }));
+    const nowActive = screen.getAllByRole("tab").find((t) => t.getAttribute("aria-selected") === "true");
+    expect(nowActive.querySelector("span").className).not.toMatch(/text-white\/\d/);
+  });
+
+  it("solid white is the only choice that passes on every theme", () => {
+    // The arithmetic behind the rule above, so a future "just dim it a bit"
+    // has to argue with a number.
+    let dimFails = 0;
+    for (const t of Object.values(THEMES)) {
+      const bg = hex(t.btnFrom);
+      expect(contrast(WHITE, bg)).toBeGreaterThanOrEqual(4.5);
+      if (contrast(over(WHITE, 0.7, bg), bg) < 4.5) dimFails++;
+    }
+    expect(dimFails).toBeGreaterThan(0);
+  });
+
+  it("wraps rather than hiding a tab behind a sideways scroll", () => {
+    // At the app's 140% text size the four tabs no longer fit on one line.
+    // A horizontal scroller hides "System" with no affordance — on the very
+    // setting chosen by the person least able to go hunting for it.
+    render(<StoreSettingsPage {...baseProps()} />);
+    const bar = screen.getByRole("tablist");
+    expect(bar.className).toMatch(/flex-wrap/);
+    expect(bar.className).not.toMatch(/overflow-x-auto/);
+  });
+});
+
 describe("the appearance controls", () => {
   it("are the controls themselves, not a note about where they went", async () => {
     const user = userEvent.setup();

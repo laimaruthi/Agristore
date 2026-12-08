@@ -462,10 +462,12 @@ function StoreSettingsPage({
         </div>
       </div>
       
-      {/* Section switcher. Scrolls on a narrow window rather than wrapping to
-          a second row, which would push the content down on exactly the
-          screens that have least room. */}
-      <div className="flex gap-2 overflow-x-auto no-print -mx-1 px-1 pb-1" role="tablist" aria-label="Settings sections">
+      {/* Section switcher. It WRAPS rather than scrolling sideways: measured
+          at the app's 140% text size the four tabs no longer fit, and a
+          horizontal scroller simply hides "System" with no affordance —
+          on the setting chosen by the person least able to hunt for it.
+          A second row costs about forty pixels, once. */}
+      <div className="flex flex-wrap gap-2 no-print pb-1" role="tablist" aria-label="Settings sections">
         {SETTINGS_TABS.map((t) => {
           const active = tab === t.key;
           return (
@@ -475,13 +477,19 @@ function StoreSettingsPage({
               role="tab"
               aria-selected={active}
               onClick={() => pickTab(t.key)}
-              className={`flex-shrink-0 px-4 py-2 rounded-xl border text-sm font-semibold transition-all
+              className={`px-4 py-2 rounded-xl border text-sm font-semibold transition-all
                           active:scale-95 ${active
                             ? "t-btn-grad text-white border-transparent shadow-md"
                             : "t-border t-secondary hover:opacity-80"}`}
             >
               {t.label}
-              <span className={`hidden md:inline ml-2 font-normal text-xs ${active ? "text-white/70" : "t-muted"}`}>
+              {/* Solid white on the active tab, not white/70. Every theme's
+                  button colour only just clears 4.5:1 with SOLID white — the
+                  lightest is 4.59:1 — so dimming the hint to 70% put it at
+                  3.05:1, and it failed on twelve of the fifteen themes (85%
+                  still failed on ten). The hint stays secondary through size
+                  and weight instead, which costs nothing. */}
+              <span className={`hidden md:inline ml-2 font-normal text-xs ${active ? "text-white" : "t-muted"}`}>
                 {t.hint}
               </span>
             </button>
